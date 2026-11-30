@@ -1,4 +1,5 @@
 
+import re
 
 from rest_framework import serializers
 
@@ -11,23 +12,83 @@ class TrainerOnboardingSerializer(serializers.Serializer):
     No database operations here — that belongs in the service layer.
     """
 
-    first_name = serializers.CharField(max_length=100)
+    first_name = serializers.CharField(min_length=2, max_length=100)
 
-    last_name = serializers.CharField(max_length=100)
+    last_name = serializers.CharField(min_length=2, max_length=100)
 
     phone = serializers.CharField(max_length=15)
 
-    bio = serializers.CharField()
+    bio = serializers.CharField(min_length=10)
 
-    experience = serializers.IntegerField(min_value=0)
+    experience = serializers.IntegerField(min_value=0, max_value=50)
 
     specialization = serializers.PrimaryKeyRelatedField(
         queryset=Specialization.objects.filter(is_active=True)
     )
 
-    profile_image = serializers.ImageField(required=False)
+    profile_image = serializers.ImageField(required=False, allow_null=True)
 
-    certificate = serializers.FileField(required=False)
+    certificate = serializers.FileField(required=True)
+
+    def validate_phone(self, value):
+        """
+        Phone must be exactly 10 digits, cannot start with 0,
+        cannot be all the same digit, and cannot be a sequential pattern.
+        Matches frontend: /^[1-9][0-9]{9}$/
+        """
+        if not re.match(r'^[1-9][0-9]{9}$', value):
+            raise serializers.ValidationError(
+                'Phone number must be exactly 10 digits and cannot start with 0.'
+            )
+        # Reject all-same digits (e.g. 9999999999)
+        if len(set(value)) == 1:
+            raise serializers.ValidationError(
+                'Phone number cannot be all the same digit.'
+            )
+        # Reject the specific sequential pattern
+        if value == '1234567890':
+            raise serializers.ValidationError(
+                'Invalid phone number sequence.'
+            )
+        return value
+
+    def validate_certificate(self, value):
+        """
+        Certificate must be a PDF file. Max size 5 MB.
+        """
+        allowed_types = ['application/pdf']
+        max_size = 5 * 1024 * 1024  # 5 MB
+
+        content_type = getattr(value, 'content_type', None)
+        if content_type and content_type not in allowed_types:
+            raise serializers.ValidationError(
+                'Only PDF format is supported for certificates.'
+            )
+        if value.size > max_size:
+            raise serializers.ValidationError(
+                'Certificate file size cannot exceed 5 MB.'
+            )
+        return value
+
+    def validate_profile_image(self, value):
+        """
+        Profile image must be jpeg, png, or webp. Max size 5 MB.
+        """
+        if value is None:
+            return value
+        allowed_types = ['image/jpeg', 'image/png', 'image/webp']
+        max_size = 5 * 1024 * 1024  # 5 MB
+
+        content_type = getattr(value, 'content_type', None)
+        if content_type and content_type not in allowed_types:
+            raise serializers.ValidationError(
+                'Only JPEG, PNG, and WebP formats are supported for profile images.'
+            )
+        if value.size > max_size:
+            raise serializers.ValidationError(
+                'Profile image file size cannot exceed 5 MB.'
+            )
+        return value
 
 
 class SpecializationSerializer(serializers.ModelSerializer):
