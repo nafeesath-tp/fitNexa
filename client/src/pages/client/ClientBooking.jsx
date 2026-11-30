@@ -181,31 +181,31 @@ export default function ClientBooking() {
   }, {});
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
+    <div className="space-y-6 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
       <div className="flex items-center justify-between">
         {/* Header Section */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 w-full">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 w-full">
           <div>
-            <h1 className="text-3xl font-black text-white uppercase tracking-tight">Personal Training</h1>
-            <p className="text-gray-400 mt-1">Book 1-on-1 sessions with your assigned trainers.</p>
+            <h1 className="text-2xl sm:text-3xl font-black text-white uppercase tracking-tight">Personal Training</h1>
+            <p className="text-gray-400 text-sm mt-1">Book 1-on-1 sessions with your assigned trainers.</p>
           </div>
           
-          <div className="flex flex-col md:flex-row items-end md:items-center gap-4">
-            <div className="bg-primary/10 border border-primary/20 px-4 py-2 rounded-lg text-primary text-sm font-bold flex flex-col items-end md:items-start">
-              <span className="text-xs text-primary/70 uppercase">Session Credits</span>
-              <span className="text-lg">{profile?.session_credits || 0} Remaining</span>
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-3">
+            <div className="bg-primary/10 border border-primary/20 px-3.5 py-1.5 rounded-lg text-primary text-sm font-bold flex flex-col sm:items-start">
+              <span className="text-[10px] text-primary/70 uppercase">Session Credits</span>
+              <span className="text-base font-extrabold">{profile?.session_credits || 0} Remaining</span>
             </div>
             
             <div className="flex bg-card border border-border rounded-lg p-1">
               <button 
                 onClick={() => { setActiveTab('book'); setRescheduleSession(null); }}
-                className={cn("px-4 py-2 rounded-md text-sm font-bold transition-all", activeTab === 'book' ? "bg-primary text-background" : "text-gray-400 hover:text-white")}
+                className={cn("px-3 sm:px-4 py-1.5 sm:py-2 rounded-md text-xs sm:text-sm font-bold transition-all", activeTab === 'book' ? "bg-primary text-background" : "text-gray-400 hover:text-white")}
               >
                 Book Session
               </button>
               <button 
                 onClick={() => setActiveTab('sessions')}
-                className={cn("px-4 py-2 rounded-md text-sm font-bold transition-all", activeTab === 'sessions' ? "bg-primary text-background" : "text-gray-400 hover:text-white")}
+                className={cn("px-3 sm:px-4 py-1.5 sm:py-2 rounded-md text-xs sm:text-sm font-bold transition-all", activeTab === 'sessions' ? "bg-primary text-background" : "text-gray-400 hover:text-white")}
               >
                 My Sessions
               </button>
@@ -287,7 +287,7 @@ export default function ClientBooking() {
                   Object.keys(slotsByDate).sort().map(dateStr => (
                     <div key={dateStr} className="bg-card border border-border rounded-xl p-5">
                       <h3 className="text-white font-bold mb-4">{new Date(dateStr).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</h3>
-                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3">
                         {slotsByDate[dateStr].map(slot => {
                           const isPast = isSlotInPast(slot.date, slot.start_time);
                           return (
@@ -368,14 +368,14 @@ export default function ClientBooking() {
                     <h3 className="text-white font-bold text-lg">{new Date(session.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} at {session.start_time.slice(0,5)}</h3>
                     <p className="text-gray-400 text-sm mt-1 flex items-center gap-2"><User className="w-3 h-3"/> {session.trainer_name}</p>
 
-                    <div className="mt-5 flex gap-2">
-                      <button onClick={() => handleJoinVideo(session.id)} className="flex-1 bg-primary/10 hover:bg-primary/20 text-primary py-1.5 rounded text-xs font-bold transition-colors">
+                    <div className="mt-5 flex flex-wrap sm:flex-nowrap gap-2">
+                      <button onClick={() => handleJoinVideo(session.id)} className="flex-1 min-w-[80px] bg-primary/10 hover:bg-primary/20 text-primary py-1.5 rounded text-xs font-bold transition-colors">
                         Join Video
                       </button>
-                      <button onClick={() => startReschedule(session)} className="flex-1 bg-background border border-border hover:border-gray-500 text-gray-300 py-1.5 rounded text-xs font-bold transition-colors flex items-center justify-center gap-1">
+                      <button onClick={() => startReschedule(session)} className="flex-1 min-w-[90px] bg-background border border-border hover:border-gray-500 text-gray-300 py-1.5 rounded text-xs font-bold transition-colors flex items-center justify-center gap-1">
                         <ArrowRightLeft className="w-3 h-3" /> Reschedule
                       </button>
-                      <button onClick={() => handleCancel(session.id)} className="flex-1 bg-red-500/10 border border-red-500/20 hover:bg-red-500/20 text-red-400 py-1.5 rounded text-xs font-bold transition-colors flex items-center justify-center gap-1">
+                      <button onClick={() => handleCancel(session.id)} className="flex-1 min-w-[75px] bg-red-500/10 border border-red-500/20 hover:bg-red-500/20 text-red-400 py-1.5 rounded text-xs font-bold transition-colors flex items-center justify-center gap-1">
                         <XCircle className="w-3 h-3" /> Cancel
                       </button>
                     </div>
@@ -391,8 +391,8 @@ export default function ClientBooking() {
             {pastSessions.length === 0 ? (
               <p className="text-gray-500 italic">No past sessions.</p>
             ) : (
-              <div className="bg-card border border-border rounded-xl overflow-hidden">
-                <table className="w-full text-left text-sm text-gray-400">
+              <div className="bg-card border border-border rounded-xl overflow-x-auto">
+                <table className="w-full min-w-[500px] text-left text-sm text-gray-400">
                   <thead className="bg-background/50 text-xs uppercase border-b border-border">
                     <tr>
                       <th className="px-5 py-3">Date & Time</th>

@@ -77,15 +77,15 @@ const Home = () => {
   const inactiveClients = clients.filter(c => !c.has_workout_plan && !c.has_diet_plan);
 
   return (
-    <div className="space-y-8 max-w-7xl mx-auto">
+    <div className="space-y-6 sm:space-y-8 max-w-7xl mx-auto px-2 sm:px-4 lg:px-6">
       {/* Header */}
       <div>
-        <h1 className="text-3xl font-bold text-white mb-2">Good Morning, {profile?.first_name || 'Trainer'}</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold text-white mb-2">Good Morning, {profile?.first_name || 'Trainer'}</h1>
         <p className="text-gray-400 text-sm">Here's your daily overview and upcoming schedule.</p>
       </div>
 
       {/* Top Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
         {/* Total Clients */}
         <Card className="bg-[#111a15] border-none shadow-none">
           <CardContent className="p-6">
@@ -157,7 +157,7 @@ const Home = () => {
             </CardContent>
           </Card>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
             {upcomingSessions.map(session => (
               <Card key={session.id} className="bg-[#111a15] border-none shadow-none">
                 <CardContent className="p-6">

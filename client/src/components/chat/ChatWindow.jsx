@@ -2,14 +2,14 @@
  * ChatWindow.jsx — Right panel showing the active conversation messages.
  */
 import React, { useEffect, useRef, useCallback } from 'react';
-import { User, WifiOff } from 'lucide-react';
+import { User, WifiOff, ArrowLeft } from 'lucide-react';
 import { useChatStore } from '../../stores/chatStore';
 import { useAuthStore } from '../../stores/authStore';
 import { chatApi } from '../../services/chatApi';
 import MessageBubble from './MessageBubble';
 import MessageInput from './MessageInput';
 
-export default function ChatWindow({ conversation }) {
+export default function ChatWindow({ conversation, onBack }) {
   const bottomRef = useRef(null);
   const { user } = useAuthStore();
   const {
@@ -71,7 +71,16 @@ export default function ChatWindow({ conversation }) {
   return (
     <div className="flex-1 flex flex-col min-h-0">
       {/* Header */}
-      <div className="flex items-center gap-3 px-5 py-3.5 border-b border-white/10 bg-gray-900/60 backdrop-blur">
+      <div className="flex items-center gap-3 px-4 sm:px-5 py-3.5 border-b border-white/10 bg-gray-900/60 backdrop-blur">
+        {onBack && (
+          <button
+            onClick={onBack}
+            className="md:hidden text-gray-400 hover:text-white p-1 -ml-1 mr-1 rounded-lg hover:bg-white/5 transition-colors"
+            title="Back to conversations"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+        )}
         <div className="w-9 h-9 rounded-full bg-gradient-to-br from-primary/60 to-violet-500/60 flex items-center justify-center text-white font-bold text-sm uppercase">
           {otherUser?.name?.[0] || '?'}
         </div>

@@ -153,7 +153,7 @@ const Trainers = () => {
       />
 
       {/* Filter Pills */}
-      <div className="flex gap-2 mb-6">
+      <div className="flex flex-wrap gap-2 mb-6">
         {['ALL', 'PENDING', 'APPROVED', 'REJECTED'].map(status => (
           <button
             key={status}

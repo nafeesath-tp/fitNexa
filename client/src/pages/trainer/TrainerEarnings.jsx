@@ -130,7 +130,7 @@ const TrainerEarnings = () => {
   };
 
   return (
-    <div className="py-6 space-y-8 max-w-7xl mx-auto">
+    <div className="py-4 sm:py-6 space-y-6 sm:space-y-8 max-w-7xl mx-auto px-2 sm:px-4">
       {/* Top Header & Payout Request Button */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <PageHeader
@@ -267,7 +267,7 @@ const TrainerEarnings = () => {
           </div>
 
           {/* Filters */}
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3">
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
@@ -301,7 +301,7 @@ const TrainerEarnings = () => {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-gray-300">
+            <table className="w-full min-w-[700px] text-left text-sm text-gray-300">
               <thead className="bg-[#0f241a] text-xs uppercase text-gray-400 border-b border-[#23533d]">
                 <tr>
                   <th className="py-3 px-4">Date</th>
@@ -364,7 +364,7 @@ const TrainerEarnings = () => {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-gray-300">
+            <table className="w-full min-w-[700px] text-left text-sm text-gray-300">
               <thead className="bg-[#0f241a] text-xs uppercase text-gray-400 border-b border-[#23533d]">
                 <tr>
                   <th className="py-3 px-4">Requested On</th>

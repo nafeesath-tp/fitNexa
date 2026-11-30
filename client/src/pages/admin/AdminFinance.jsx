@@ -161,7 +161,7 @@ const AdminFinance = () => {
   };
 
   return (
-    <div className="py-6 space-y-8 max-w-7xl mx-auto font-sans">
+    <div className="py-4 sm:py-6 space-y-6 sm:space-y-8 max-w-7xl mx-auto font-sans px-2 sm:px-4">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <PageHeader
@@ -270,7 +270,7 @@ const AdminFinance = () => {
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex border-b border-[#1a3a2e] space-x-2">
+      <div className="flex border-b border-[#1a3a2e] gap-2 overflow-x-auto pb-1 custom-scrollbar whitespace-nowrap">
         <button
           onClick={() => setActiveTab("overview")}
           className={`py-3 px-5 text-sm font-semibold border-b-2 transition-colors ${
@@ -389,7 +389,7 @@ const AdminFinance = () => {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-gray-300">
+              <table className="w-full min-w-[700px] text-left text-sm text-gray-300">
                 <thead className="bg-[#112a21] text-xs uppercase text-gray-400 border-b border-[#1a3a2e]">
                   <tr>
                     <th className="py-3 px-4">ID</th>
@@ -480,7 +480,7 @@ const AdminFinance = () => {
               <h3 className="text-lg font-bold text-white">Trainer Earnings Ledger</h3>
               <p className="text-xs text-gray-400">Complete audit log of every session earning and 80/20 commission distribution.</p>
             </div>
-            <form onSubmit={handleSearchSubmit} className="flex items-center gap-3">
+            <form onSubmit={handleSearchSubmit} className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3">
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
                 <input
@@ -506,7 +506,7 @@ const AdminFinance = () => {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-gray-300">
+            <table className="w-full min-w-[800px] text-left text-sm text-gray-300">
               <thead className="bg-[#112a21] text-xs uppercase text-gray-400 border-b border-[#1a3a2e]">
                 <tr>
                   <th className="py-3 px-4">Date</th>
@@ -553,7 +553,7 @@ const AdminFinance = () => {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-gray-300">
+            <table className="w-full min-w-[800px] text-left text-sm text-gray-300">
               <thead className="bg-[#112a21] text-xs uppercase text-gray-400 border-b border-[#1a3a2e]">
                 <tr>
                   <th className="py-3 px-4">Date</th>

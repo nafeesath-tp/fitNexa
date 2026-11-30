@@ -94,7 +94,7 @@ export default function TrainerSessions() {
   };
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto">
+    <div className="space-y-6 max-w-6xl mx-auto px-2 sm:px-4 lg:px-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2">
@@ -150,8 +150,8 @@ export default function TrainerSessions() {
           <p className="text-gray-400">There are no personal sessions matching your filters.</p>
         </div>
       ) : (
-        <div className="bg-card border border-border rounded-xl overflow-hidden">
-          <table className="w-full text-left text-sm text-gray-400">
+        <div className="bg-card border border-border rounded-xl overflow-x-auto shadow-lg">
+          <table className="w-full min-w-[700px] text-left text-sm text-gray-400">
             <thead className="bg-background/50 text-xs uppercase border-b border-border">
               <tr>
                 <th className="px-5 py-4 font-bold tracking-wider">Date & Time</th>

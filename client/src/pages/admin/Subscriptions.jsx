@@ -182,7 +182,7 @@ export default function AdminSubscriptions() {
       </div>
 
       {/* ── Plan Cards ── */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
         {plans.map((plan) => {
           const meta = PLAN_ICONS[plan.name] || PLAN_ICONS.FREE;
           const Icon = meta.icon;
@@ -265,7 +265,7 @@ export default function AdminSubscriptions() {
 
         {showSubs && (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[600px] text-sm">
               <thead className="bg-[#0c241c] border-y border-[#1a3a2e]">
                 <tr>
                   {['Client', 'Plan', 'Cycle', 'Status', 'Amount', 'Expires'].map((h) => (

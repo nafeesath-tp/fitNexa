@@ -19,6 +19,7 @@ import { authApi } from '../services/auth/authApi';
 import ConversationList from '../components/chat/ConversationList';
 import ChatWindow from '../components/chat/ChatWindow';
 import toast from 'react-hot-toast';
+import { cn } from '../utils/cn';
 
 export default function Chat() {
   const { user, role } = useAuthStore();
@@ -37,8 +38,8 @@ export default function Chat() {
     try {
       const data = await chatApi.getConversations();
       setConversations(data);
-      // Auto-select first conversation
-      if (data.length > 0 && !activeConversationId) {
+      // Auto-select first conversation only on wider screens
+      if (data.length > 0 && !activeConversationId && window.innerWidth >= 768) {
         setActiveConversation(data[0].id);
       }
     } catch {
@@ -64,7 +65,10 @@ export default function Chat() {
     <div className="flex h-[calc(100vh-80px)] bg-gray-950 rounded-xl overflow-hidden border border-white/10 shadow-2xl">
 
       {/* ── Left: Conversations Sidebar ─────────────── */}
-      <div className="w-72 flex-shrink-0 flex flex-col border-r border-white/10 bg-gray-900/50">
+      <div className={cn(
+        "w-full md:w-72 flex-shrink-0 flex flex-col border-r border-white/10 bg-gray-900/50",
+        activeConversationId ? "hidden md:flex" : "flex"
+      )}>
         {/* Sidebar Header */}
         <div className="flex items-center justify-between px-4 py-4 border-b border-white/10">
           <div className="flex items-center gap-2">
@@ -85,8 +89,14 @@ export default function Chat() {
       </div>
 
       {/* ── Right: Chat Window ───────────────────────── */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <ChatWindow conversation={activeConversation} />
+      <div className={cn(
+        "flex-1 flex flex-col min-w-0",
+        !activeConversationId ? "hidden md:flex" : "flex"
+      )}>
+        <ChatWindow 
+          conversation={activeConversation} 
+          onBack={() => setActiveConversation(null)} 
+        />
       </div>
     </div>
   );

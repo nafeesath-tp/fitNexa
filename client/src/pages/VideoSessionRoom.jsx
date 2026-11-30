@@ -202,28 +202,28 @@ const VideoSessionRoom = () => {
     return (
       <div className="min-h-screen bg-black flex flex-col">
         {/* Custom Header Overlay */}
-        <div className="absolute top-0 left-0 w-full z-50 p-4 flex justify-between items-center pointer-events-none bg-gradient-to-b from-black/80 to-transparent">
-          <div className="flex items-center gap-4">
-            <div className="bg-red-500 text-white text-xs font-bold px-2 py-1 rounded animate-pulse">
+        <div className="absolute top-0 left-0 w-full z-50 p-3 sm:p-4 flex justify-between items-center pointer-events-none bg-gradient-to-b from-black/80 to-transparent">
+          <div className="flex items-center gap-2 sm:gap-4">
+            <div className="bg-red-500 text-white text-[10px] sm:text-xs font-bold px-2 py-0.5 sm:py-1 rounded animate-pulse">
               LIVE
             </div>
-            <div className="text-white font-medium">
+            <div className="text-white text-xs sm:text-sm font-medium truncate max-w-[120px] sm:max-w-none">
               {sessionInfo.session_type} SESSION
             </div>
           </div>
-          <div className="pointer-events-auto flex items-center gap-6">
+          <div className="pointer-events-auto flex items-center gap-3 sm:gap-6">
             <SessionTimer startedAt={sessionInfo.started_at} />
             {isTrainer ? (
               <button 
                 onClick={handleEndSession}
-                className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded font-bold shadow-lg transition-colors"
+                className="bg-red-600 hover:bg-red-700 text-white px-3 sm:px-4 py-1.5 sm:py-2 rounded text-xs sm:text-sm font-bold shadow-lg transition-colors"
               >
                 End Session
               </button>
             ) : (
               <button 
                 onClick={handleLeave}
-                className="bg-gray-700 hover:bg-gray-600 text-white px-4 py-2 rounded font-medium shadow-lg transition-colors"
+                className="bg-gray-700 hover:bg-gray-600 text-white px-3 sm:px-4 py-1.5 sm:py-2 rounded text-xs sm:text-sm font-medium shadow-lg transition-colors"
               >
                 Leave
               </button>

@@ -238,7 +238,7 @@ export default function TrainerSlots() {
   }, {});
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto">
+    <div className="space-y-6 max-w-6xl mx-auto px-2 sm:px-4 lg:px-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2">
@@ -340,51 +340,51 @@ export default function TrainerSlots() {
         <div className="space-y-6">
           
           {/* Slot Filters & Batch Generator */}
-          <div className="bg-card border border-border rounded-xl p-5 flex flex-col md:flex-row gap-6 justify-between items-start md:items-end">
+          <div className="bg-card border border-border rounded-xl p-4 sm:p-5 flex flex-col md:flex-row gap-6 justify-between items-start md:items-end">
             
             {/* View Filter */}
-            <div className="flex-1">
+            <div className="w-full md:flex-1">
               <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Filter View Dates</label>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3">
                 <input 
                   type="date" 
                   value={slotFilters.start_date}
                   onChange={e => setSlotFilters({...slotFilters, start_date: e.target.value})}
-                  className="bg-background border border-border rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none text-sm"
+                  className="flex-1 min-w-[130px] bg-background border border-border rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none text-sm"
                 />
-                <span className="text-gray-500">to</span>
+                <span className="text-gray-500 text-xs sm:text-sm">to</span>
                 <input 
                   type="date" 
                   value={slotFilters.end_date}
                   onChange={e => setSlotFilters({...slotFilters, end_date: e.target.value})}
-                  className="bg-background border border-border rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none text-sm"
+                  className="flex-1 min-w-[130px] bg-background border border-border rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none text-sm"
                 />
               </div>
             </div>
 
             {/* Batch Generator */}
-            <div className="flex-1 border-t md:border-t-0 md:border-l border-border pt-4 md:pt-0 md:pl-6">
+            <div className="w-full md:flex-1 border-t md:border-t-0 md:border-l border-border pt-4 md:pt-0 md:pl-6">
               <label className="block text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Batch Generate from Weekly Template</label>
-              <form onSubmit={handleGenerateSlots} className="flex items-center gap-3">
+              <form onSubmit={handleGenerateSlots} className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3">
                 <input 
                   type="date" 
                   required
                   value={genRange.start_date}
                   onChange={e => setGenRange({...genRange, start_date: e.target.value})}
-                  className="bg-background border border-border rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none text-sm w-36"
+                  className="flex-1 min-w-[120px] bg-background border border-border rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none text-sm"
                 />
-                <span className="text-gray-500">-</span>
+                <span className="text-gray-500 text-xs sm:text-sm">-</span>
                 <input 
                   type="date" 
                   required
                   value={genRange.end_date}
                   onChange={e => setGenRange({...genRange, end_date: e.target.value})}
-                  className="bg-background border border-border rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none text-sm w-36"
+                  className="flex-1 min-w-[120px] bg-background border border-border rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none text-sm"
                 />
                 <button 
                   type="submit" 
                   disabled={isGenerating}
-                  className="bg-primary/20 hover:bg-primary/30 text-primary border border-primary/30 disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors"
+                  className="w-full sm:w-auto bg-primary/20 hover:bg-primary/30 text-primary border border-primary/30 disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
                 >
                   {isGenerating ? <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></div> : <Sparkles className="w-4 h-4" />}
                   Generate

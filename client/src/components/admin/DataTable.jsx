@@ -13,8 +13,8 @@ const DataTable = ({
 }) => {
   if (loading) {
     return (
-      <div className="bg-surface rounded-xl border border-border/10 overflow-hidden">
-        <table className="w-full text-left border-collapse">
+      <div className="bg-surface rounded-xl border border-border/10 overflow-x-auto shadow-lg">
+        <table className="w-full min-w-[640px] text-left border-collapse">
           <thead>
             <tr className="border-b border-border/10 bg-background/50">
               {columns.map((col, index) => (
@@ -55,7 +55,7 @@ const DataTable = ({
 
   return (
     <div className="bg-surface rounded-xl border border-border/10 overflow-x-auto shadow-lg">
-      <table className="w-full text-left border-collapse">
+      <table className="w-full min-w-[640px] text-left border-collapse">
         <thead className="bg-background/50 border-b border-border/10">
           <tr>
             {columns.map((col, index) => (

@@ -150,7 +150,7 @@ export default function ClientVideos() {
             <label className="block text-[11px] font-bold text-muted uppercase tracking-wider mb-2.5">
               2. Difficulty Level
             </label>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {["ALL", "BEGINNER", "INTERMEDIATE", "ADVANCED"].map((lvl) => (
                 <button
                   key={lvl}
@@ -193,7 +193,7 @@ export default function ClientVideos() {
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {videos.map((v) => (
             <div
               key={v.id}

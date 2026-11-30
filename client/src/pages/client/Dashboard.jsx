@@ -127,12 +127,12 @@ export default function Dashboard() {
   const progressPct = totalLossNeeded > 0 ? Math.min(Math.round((currentLoss / totalLossNeeded) * 100), 100) : 0;
 
   return (
-    <div className="bg-[#0b120f] min-h-[calc(100vh-80px)] text-gray-100 font-sans p-6 md:p-8">
+    <div className="bg-[#0b120f] min-h-[calc(100vh-80px)] text-gray-100 font-sans p-4 sm:p-6 lg:p-8">
       
       {/* Header */}
-      <div className="flex justify-between items-center mb-8">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
         <div>
-          <h1 className="text-3xl font-extrabold text-white">Good Morning, {user?.first_name || 'Fitness'} {user?.last_name || 'Enthusiast'}</h1>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white">Good Morning, {user?.first_name || 'Fitness'} {user?.last_name || 'Enthusiast'}</h1>
           <div className="flex flex-wrap items-center gap-3 mt-3">
             <div className="inline-flex items-center space-x-2 bg-emerald-500/10 text-emerald-400 text-xs font-bold px-3 py-1.5 rounded-lg border border-emerald-500/20">
               <span>WELCOME BACK</span>
@@ -151,7 +151,10 @@ export default function Dashboard() {
           </div>
         </div>
         <div className="flex items-center gap-6">
-          <button className="bg-emerald-500 hover:bg-emerald-400 text-[#0b120f] font-bold py-3 px-6 rounded-xl transition-all hidden md:block">
+          <button 
+            onClick={() => navigate('/client/booking')}
+            className="bg-emerald-500 hover:bg-emerald-400 text-[#0b120f] font-bold py-2.5 sm:py-3 px-5 sm:px-6 rounded-xl transition-all text-sm w-full sm:w-auto"
+          >
             Upcoming Sessions
           </button>
         </div>
@@ -164,29 +167,29 @@ export default function Dashboard() {
         <div className="lg:col-span-5 space-y-6">
           
           {/* Top Metrics Cards */}
-          <div className="grid grid-cols-3 gap-4">
-            <div className="bg-[#111c17] border border-emerald-900/30 p-5 rounded-2xl flex flex-col justify-between">
-              <div className="flex items-center gap-2 text-emerald-400 mb-4">
-                <Weight className="w-4 h-4" />
-                <span className="text-xs font-bold">Weight</span>
+          <div className="grid grid-cols-3 gap-2 sm:gap-4">
+            <div className="bg-[#111c17] border border-emerald-900/30 p-3 sm:p-5 rounded-2xl flex flex-col justify-between">
+              <div className="flex items-center gap-1.5 sm:gap-2 text-emerald-400 mb-2 sm:mb-4">
+                <Weight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <span className="text-[10px] sm:text-xs font-bold">Weight</span>
               </div>
-              <div className="text-2xl font-bold text-white">{weight || '-'} <span className="text-xs text-gray-400 font-normal">kg</span></div>
+              <div className="text-lg sm:text-2xl font-bold text-white">{weight || '-'} <span className="text-[10px] sm:text-xs text-gray-400 font-normal">kg</span></div>
             </div>
             
-            <div className="bg-[#111c17] border border-emerald-900/30 p-5 rounded-2xl flex flex-col justify-between">
-              <div className="flex items-center gap-2 text-emerald-400 mb-4">
-                <Ruler className="w-4 h-4" />
-                <span className="text-xs font-bold">Height</span>
+            <div className="bg-[#111c17] border border-emerald-900/30 p-3 sm:p-5 rounded-2xl flex flex-col justify-between">
+              <div className="flex items-center gap-1.5 sm:gap-2 text-emerald-400 mb-2 sm:mb-4">
+                <Ruler className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <span className="text-[10px] sm:text-xs font-bold">Height</span>
               </div>
-              <div className="text-2xl font-bold text-white">{height || '-'} <span className="text-xs text-gray-400 font-normal">m</span></div>
+              <div className="text-lg sm:text-2xl font-bold text-white">{height || '-'} <span className="text-[10px] sm:text-xs text-gray-400 font-normal">m</span></div>
             </div>
 
-            <div className="bg-[#111c17] border border-emerald-900/30 p-5 rounded-2xl flex flex-col justify-between">
-              <div className="flex items-center gap-2 text-emerald-400 mb-4">
-                <User className="w-4 h-4" />
-                <span className="text-xs font-bold">Age</span>
+            <div className="bg-[#111c17] border border-emerald-900/30 p-3 sm:p-5 rounded-2xl flex flex-col justify-between">
+              <div className="flex items-center gap-1.5 sm:gap-2 text-emerald-400 mb-2 sm:mb-4">
+                <User className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <span className="text-[10px] sm:text-xs font-bold">Age</span>
               </div>
-              <div className="text-2xl font-bold text-white">{age || '-'} <span className="text-xs text-gray-400 font-normal">yrs</span></div>
+              <div className="text-lg sm:text-2xl font-bold text-white">{age || '-'} <span className="text-[10px] sm:text-xs text-gray-400 font-normal">yrs</span></div>
             </div>
           </div>
 

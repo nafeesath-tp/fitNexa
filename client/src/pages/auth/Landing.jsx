@@ -41,15 +41,15 @@ const Landing = () => {
           />
           
           {/* Hero Section */}
-          <section className="pt-16 pb-28">
-            <Container className="flex flex-col lg:flex-row items-center gap-12 lg:gap-20">
+          <section className="pt-10 pb-20 sm:pt-14 sm:pb-24 lg:pt-16 lg:pb-28">
+            <Container className="px-4 sm:px-6 lg:px-8 flex flex-col lg:flex-row items-center gap-10 lg:gap-20">
               <div className="flex-1 space-y-8">
                 <div className="inline-flex items-center rounded-full bg-[#0d5d36] px-3 py-1.5 text-xs font-semibold text-[#8bf9aa]">
                   <span className="w-2 h-2 rounded-full bg-primary mr-2 shadow-[0_0_8px_rgba(57,255,20,0.8)]"></span>
                   AI-Powered Fitness 2.0
                 </div>
                 
-                <h1 className="text-5xl font-extrabold tracking-tight sm:text-6xl lg:text-[4.5rem] leading-[1.15] text-white">
+                <h1 className="text-3xl sm:text-5xl lg:text-[4.5rem] font-extrabold tracking-tight leading-[1.15] text-white">
                   Maximize <br/>
                   Potential with <br/>
                   <span className="text-primary drop-shadow-[0_0_15px_rgba(57,255,20,0.3)]">AI-Powered</span> <br/>

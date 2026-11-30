@@ -153,14 +153,17 @@ export default function ClientPlans() {
           </button>
           <button
             onClick={() => setBilling('YEARLY')}
-            className={`px-5 py-2 rounded-full text-sm font-medium transition-all ${billing === 'YEARLY'
+            className={`px-3 sm:px-5 py-2 rounded-full text-xs sm:text-sm font-medium transition-all ${billing === 'YEARLY'
                 ? 'bg-primary text-black'
                 : 'text-muted hover:text-gray-200'
               }`}
           >
             Yearly
-            <span className="ml-1.5 text-xs bg-green-500/20 text-green-400 px-1.5 py-0.5 rounded-full">
+            <span className="hidden sm:inline ml-1.5 text-xs bg-green-500/20 text-green-400 px-1.5 py-0.5 rounded-full">
               Save up to 17%
+            </span>
+            <span className="sm:hidden ml-1 text-[10px] bg-green-500/20 text-green-400 px-1 py-0.5 rounded-full">
+              -17%
             </span>
           </button>
         </div>
@@ -181,8 +184,8 @@ export default function ClientPlans() {
           return (
             <div
               key={plan.id}
-              className={`relative rounded-2xl border bg-gradient-to-b ${meta.gradient} ${meta.border} p-6 flex flex-col gap-5 transition-all duration-200 ${plan.name === 'PREMIUM'
-                  ? 'shadow-xl shadow-yellow-500/10 ring-1 ring-yellow-500/20 scale-105'
+              className={`relative rounded-2xl border bg-gradient-to-b ${meta.gradient} ${meta.border} p-5 sm:p-6 flex flex-col gap-5 transition-all duration-200 ${plan.name === 'PREMIUM'
+                  ? 'shadow-xl shadow-yellow-500/10 ring-1 ring-yellow-500/20 md:scale-105'
                   : ''
                 }`}
             >

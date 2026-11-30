@@ -139,7 +139,7 @@ const Dashboard = () => {
 
       {/* Specializations Management Section */}
       <div className="mt-8 bg-[#18342a] border border-[#1a3a2e] rounded-2xl p-6">
-        <div className="flex justify-between items-center mb-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
           <div>
             <h2 className="text-white font-semibold text-lg mb-1">Specializations</h2>
             <p className="text-[#a0b0a8] text-sm">Manage fitness specializations for trainers</p>
