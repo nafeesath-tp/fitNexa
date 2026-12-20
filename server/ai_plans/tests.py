@@ -254,7 +254,10 @@ class AIPlansCeleryWorkflowTestCase(TestCase):
 
         ai_request.refresh_from_db()
         self.assertEqual(ai_request.status, AIPlanRequest.Status.GENERATION_FAILED)
-        self.assertIn("Gemini quota exceeded", ai_request.error_message)
+        self.assertEqual(
+    ai_request.error_message,
+    "We couldn't generate your AI plan right now. Please try again later."
+)
 
     # 5. Trainer approves plan: status becomes ASSIGNED and creates active assignments
     @patch("ai_plans.services._call_gemini", return_value=MOCK_GEMINI_RESPONSE)

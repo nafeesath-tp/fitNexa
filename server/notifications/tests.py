@@ -529,7 +529,7 @@ class NotificationSystemTests(TestCase):
         join_group_session(second_client, gs.id)
 
         # First Celery sweep sends 1 PT reminder + 2 Group reminders (total 3)
-        first_count = send_upcoming_session_reminders.delay().get()
+        first_count = send_upcoming_session_reminders.apply().get()
         self.assertEqual(first_count, 3)
 
         pt_session.refresh_from_db()
@@ -538,7 +538,7 @@ class NotificationSystemTests(TestCase):
         self.assertIsNotNone(gs.reminder_sent_at)
 
         # Second Celery sweep and REST fetch must send 0 duplicates
-        second_count = send_upcoming_session_reminders.delay().get()
+        second_count = send_upcoming_session_reminders.apply().get()
         self.assertEqual(second_count, 0)
         self.assertEqual(
             Notification.objects.filter(notification_type=NT.SESSION_REMINDER).count(),
