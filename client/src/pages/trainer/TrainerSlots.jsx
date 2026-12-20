@@ -1,11 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { schedulingApi } from '../../services/schedulingApi';
 import { Clock, Calendar, ShieldAlert, CheckCircle2, Lock, Unlock, Settings2, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cn } from '../../utils/cn';
 import { formatTime12Hour, getLocalDateString, isSlotPast } from '../../utils/slotTime';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const SLOT_SYNC_EVENTS = ['SESSION_BOOKED', 'SESSION_CANCELLED_BY_CLIENT'];
 
 const convertTo24Hour = (hour, minute, period) => {
   let hours = parseInt(hour, 10);
@@ -51,47 +53,67 @@ export default function TrainerSlots() {
   const [deletingSlotId, setDeletingSlotId] = useState(null);
   const [, setTimeTick] = useState(0);
 
+  const fetchSlots = useCallback(async ({ silent = false } = {}) => {
+    try {
+      const res = await schedulingApi.getSlots(slotFilters.start_date, slotFilters.end_date);
+      setSlots(res);
+    } catch {
+      if (!silent) {
+        toast.error('Failed to load slots');
+      }
+    }
+  }, [slotFilters.start_date, slotFilters.end_date]);
+
   useEffect(() => {
     const timer = setInterval(() => setTimeTick(t => t + 1), 30000);
     return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
-    fetchConfiguration();
+    let ignore = false;
+    Promise.all([
+      schedulingApi.getSettings(),
+      schedulingApi.getAvailability(),
+      schedulingApi.getBlockedDates()
+    ])
+      .then(([setRes, availRes, blockRes]) => {
+        if (ignore) return;
+        setSettings(setRes);
+        setAvailabilities(availRes);
+        setBlockedDates(blockRes);
+      })
+      .catch(() => {
+        if (!ignore) toast.error('Failed to load scheduling configuration');
+      })
+      .finally(() => {
+        if (!ignore) setLoading(false);
+      });
+    return () => {
+      ignore = true;
+    };
   }, []);
 
   useEffect(() => {
-    if (activeTab === 'slots') {
-      fetchSlots();
-    }
-  }, [slotFilters, activeTab]);
+    if (activeTab !== 'slots') return undefined;
+    let ignore = false;
+    schedulingApi.getSlots(slotFilters.start_date, slotFilters.end_date)
+      .then((res) => {
+        if (!ignore) setSlots(res);
+      })
+      .catch(() => {
+        if (!ignore) toast.error('Failed to load slots');
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [activeTab, slotFilters.start_date, slotFilters.end_date]);
 
-  const fetchConfiguration = async () => {
-    try {
-      setLoading(true);
-      const [setRes, availRes, blockRes] = await Promise.all([
-        schedulingApi.getSettings(),
-        schedulingApi.getAvailability(),
-        schedulingApi.getBlockedDates()
-      ]);
-      setSettings(setRes);
-      setAvailabilities(availRes);
-      setBlockedDates(blockRes);
-    } catch (error) {
-      toast.error('Failed to load scheduling configuration');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchSlots = async () => {
-    try {
-      const res = await schedulingApi.getSlots(slotFilters.start_date, slotFilters.end_date);
-      setSlots(res);
-    } catch (error) {
-      toast.error('Failed to load slots');
-    }
-  };
+  useLiveRefresh({
+    enabled: activeTab === 'slots',
+    onRefresh: () => fetchSlots({ silent: true }),
+    intervalMs: 15000,
+    notificationTypes: SLOT_SYNC_EVENTS,
+  });
 
 
 
@@ -121,7 +143,7 @@ export default function TrainerSlots() {
       await schedulingApi.updateSettings({ session_duration: newDuration });
       setSettings({ session_duration: newDuration });
       toast.success('Session duration updated');
-    } catch (error) {
+    } catch {
       toast.error('Failed to update duration');
     }
   };
@@ -163,7 +185,7 @@ export default function TrainerSlots() {
       setAvailabilities(prev => prev.filter(a => a.id !== id));
       toast.success('Availability removed');
       fetchSlots();
-    } catch (error) {
+    } catch {
       toast.error('Failed to remove availability');
     }
   };
@@ -187,7 +209,7 @@ export default function TrainerSlots() {
       setBlockedDates(prev => prev.filter(b => b.id !== id));
       toast.success('Date unblocked. Slots have been restored.');
       fetchSlots();
-    } catch (error) {
+    } catch {
       toast.error('Failed to unblock date');
     }
   };

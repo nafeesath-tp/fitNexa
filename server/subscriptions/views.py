@@ -2,12 +2,55 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
+import logging
+import re
+from urllib.parse import urlsplit
 import stripe
 from django.conf import settings
 from django.views.decorators.csrf import csrf_exempt
-import logging
 
 logger = logging.getLogger(__name__)
+
+
+def _is_allowed_frontend_origin(origin: str) -> bool:
+    if not origin:
+        return False
+
+    allowed = set(getattr(settings, "CORS_ALLOWED_ORIGINS", [])) | set(
+        getattr(settings, "CSRF_TRUSTED_ORIGINS", [])
+    )
+    frontend_url = getattr(settings, "FRONTEND_URL", "")
+    if frontend_url:
+        allowed.add(frontend_url.rstrip("/"))
+
+    if origin in allowed:
+        return True
+
+    return any(
+        re.match(pattern, origin)
+        for pattern in getattr(settings, "CORS_ALLOWED_ORIGIN_REGEXES", [])
+    )
+
+
+def _get_frontend_base_url(request) -> str:
+    """Resolve the active frontend origin (Docker :80, Vite :5173, etc.) safely."""
+    candidates = []
+
+    origin_header = (request.META.get("HTTP_ORIGIN") or "").strip().rstrip("/")
+    if origin_header:
+        candidates.append(origin_header)
+
+    referer_header = (request.META.get("HTTP_REFERER") or "").strip()
+    if referer_header:
+        parsed = urlsplit(referer_header)
+        if parsed.scheme and parsed.netloc:
+            candidates.append(f"{parsed.scheme}://{parsed.netloc}")
+
+    for candidate in candidates:
+        if _is_allowed_frontend_origin(candidate):
+            return candidate
+
+    return getattr(settings, "FRONTEND_URL", "http://localhost:5173").rstrip("/")
 
 from accounts.permissions import IsAdmin, IsClient
 
@@ -219,6 +262,7 @@ class ClientCreateStripeSessionAPIView(APIView):
             # Admin finance dashboard converts USD → INR for display using exchange rate.
             stripe.api_key = settings.STRIPE_SECRET_KEY
             stripe_currency = 'usd'
+            frontend_base = _get_frontend_base_url(request)
             checkout_session = stripe.checkout.Session.create(
                 payment_method_types=['card'],
                 line_items=[
@@ -234,8 +278,8 @@ class ClientCreateStripeSessionAPIView(APIView):
                     },
                 ],
                 mode='payment',
-                success_url=f"http://localhost:5173/client/checkout/success?session_id={{CHECKOUT_SESSION_ID}}&sub_id={subscription.id}",
-                cancel_url="http://localhost:5173/client/checkout/cancel",
+                success_url=f"{frontend_base}/client/checkout/success?session_id={{CHECKOUT_SESSION_ID}}&sub_id={subscription.id}",
+                cancel_url=f"{frontend_base}/client/checkout/cancel",
                 client_reference_id=str(subscription.id),
                 metadata={
                     'subscription_id': str(subscription.id),

@@ -6,10 +6,9 @@ from rest_framework import serializers
 from accounts.models import Specialization, TrainerProfile
 
 
-class TrainerOnboardingSerializer(serializers.Serializer):
+class _BaseTrainerProfileInputSerializer(serializers.Serializer):
     """
-    Validates trainer onboarding input only.
-    No database operations here — that belongs in the service layer.
+    Shared field definitions and validators for trainer onboarding and profile updates.
     """
 
     first_name = serializers.CharField(min_length=2, max_length=100)
@@ -28,7 +27,7 @@ class TrainerOnboardingSerializer(serializers.Serializer):
 
     profile_image = serializers.ImageField(required=False, allow_null=True)
 
-    certificate = serializers.FileField(required=True)
+    certificate = serializers.FileField(required=False, allow_null=True)
 
     def validate_phone(self, value):
         """
@@ -56,6 +55,8 @@ class TrainerOnboardingSerializer(serializers.Serializer):
         """
         Certificate must be a PDF file. Max size 5 MB.
         """
+        if value is None:
+            return value
         allowed_types = ['application/pdf']
         max_size = 5 * 1024 * 1024  # 5 MB
 
@@ -89,6 +90,23 @@ class TrainerOnboardingSerializer(serializers.Serializer):
                 'Profile image file size cannot exceed 5 MB.'
             )
         return value
+
+
+class TrainerOnboardingSerializer(_BaseTrainerProfileInputSerializer):
+    """
+    Validates trainer onboarding input only.
+    No database operations here — that belongs in the service layer.
+    """
+
+    certificate = serializers.FileField(required=True)
+
+
+class TrainerProfileUpdateSerializer(_BaseTrainerProfileInputSerializer):
+    """
+    Validates partial updates to an existing trainer profile.
+    """
+
+    certificate = serializers.FileField(required=False, allow_null=True)
 
 
 class SpecializationSerializer(serializers.ModelSerializer):

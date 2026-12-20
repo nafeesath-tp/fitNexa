@@ -1,0 +1,34 @@
+# Virtual environments
+myenv/
+venv/
+.venv/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Git
+.git/
+.gitignore
+
+# Django generated files
+staticfiles/
+
+# Logs
+*.log
+
+# Celery generated files
+celerybeat-schedule*
+
+# Local tools
+stripe.exe
+stripe.zip
+
+# OS files
+.DS_Store
+Thumbs.db

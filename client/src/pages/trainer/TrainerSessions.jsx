@@ -1,10 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { schedulingApi } from '../../services/schedulingApi';
 import { Users, Clock, Calendar, CheckSquare, UserX, AlertCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { confirmDialog } from '../../components/ui/CustomAlert';
 import { useNavigate } from 'react-router-dom';
 import { videoSessionsApi } from '../../services/videoSessionsApi';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
+
+const SESSION_SYNC_EVENTS = ['SESSION_BOOKED', 'SESSION_CANCELLED_BY_CLIENT'];
 
 const isSessionOver = (dateStr, endTimeStr, startTimeStr) => {
   if (!dateStr) return false;
@@ -41,25 +44,51 @@ export default function TrainerSessions() {
   const [statusFilter, setStatusFilter] = useState('');
   const [dateFilter, setDateFilter] = useState('');
 
-  useEffect(() => {
-    fetchSessions();
-  }, [statusFilter, dateFilter]);
-
-  const fetchSessions = async () => {
+  const fetchSessions = useCallback(async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const filters = {};
       if (statusFilter) filters.status = statusFilter;
       if (dateFilter) filters.date = dateFilter;
 
       const res = await schedulingApi.getTrainerSessions(filters);
       setSessions(res);
-    } catch (error) {
-      toast.error('Failed to load sessions');
+    } catch {
+      if (!silent) {
+        toast.error('Failed to load sessions');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, [statusFilter, dateFilter]);
+
+  useEffect(() => {
+    let ignore = false;
+    const filters = {};
+    if (statusFilter) filters.status = statusFilter;
+    if (dateFilter) filters.date = dateFilter;
+
+    schedulingApi.getTrainerSessions(filters)
+      .then((res) => {
+        if (!ignore) setSessions(res);
+      })
+      .catch(() => {
+        if (!ignore) toast.error('Failed to load sessions');
+      })
+      .finally(() => {
+        if (!ignore) setLoading(false);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [statusFilter, dateFilter]);
+
+  useLiveRefresh({
+    enabled: true,
+    onRefresh: () => fetchSessions({ silent: true }),
+    intervalMs: 15000,
+    notificationTypes: SESSION_SYNC_EVENTS,
+  });
 
   const handleComplete = async (sessionId) => {
     const confirmed = await confirmDialog({
@@ -73,7 +102,7 @@ export default function TrainerSessions() {
       await schedulingApi.completeSession(sessionId);
       toast.success('Session marked as completed!');
       fetchSessions();
-    } catch (error) {
+    } catch {
       toast.error('Failed to complete session');
     }
   };
@@ -99,7 +128,7 @@ export default function TrainerSessions() {
     try {
       const { video_session_id } = await videoSessionsApi.initSession({ personal_session_id: sessionId });
       navigate(`/video-session/${video_session_id}`);
-    } catch (error) {
+    } catch {
       toast.error('Failed to initialize video session');
     }
   };

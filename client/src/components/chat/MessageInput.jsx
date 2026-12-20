@@ -101,7 +101,11 @@ export default function MessageInput({ conversationId, onMessageSent }) {
       clearSelectedFile();
       onMessageSent?.();
     } catch (err) {
-      toast.error(err?.response?.data?.detail || 'Failed to send message.');
+      const msg =
+        err?.response?.status === 413
+          ? 'File is too large to upload.'
+          : err?.response?.data?.detail || 'Failed to send message.';
+      toast.error(msg);
     } finally {
       setSending(false);
     }

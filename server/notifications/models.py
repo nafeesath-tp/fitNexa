@@ -20,6 +20,7 @@ class Notification(models.Model):
         CLIENT_MESSAGE = "CLIENT_MESSAGE", "Client sent message"
         GROUP_WORKOUT_JOINED = "GROUP_WORKOUT_JOINED", "Client joined group workout"
         TRAINER_APPROVED = "TRAINER_APPROVED", "Admin approved trainer"
+        CLIENT_ASSIGNED = "CLIENT_ASSIGNED", "Admin assigned client"
 
         # Client events
         BOOKING_CONFIRMED = "BOOKING_CONFIRMED", "Booking confirmed"
@@ -30,6 +31,7 @@ class Notification(models.Model):
         TRAINER_MESSAGE = "TRAINER_MESSAGE", "Trainer sent message"
         SUBSCRIPTION_ACTIVATED = "SUBSCRIPTION_ACTIVATED", "Subscription activated"
         SESSION_REMINDER = "SESSION_REMINDER", "Session reminder"
+        TRAINER_ASSIGNED = "TRAINER_ASSIGNED", "Admin assigned trainer"
 
     recipient = models.ForeignKey(
         settings.AUTH_USER_MODEL,

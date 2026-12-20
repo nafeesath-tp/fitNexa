@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 
 import { trainerApi } from '../../services/trainer/trainerApi';
@@ -7,49 +7,75 @@ import TrainerProfileForm from '../../components/forms/TrainerProfileForm';
 import PageLoader from '../../components/ui/PageLoader';
 import { Container, PageHeader } from '../../components/ui/LayoutComponents';
 
+const EDITABLE_FIELDS = [
+  'first_name',
+  'last_name',
+  'phone',
+  'bio',
+  'experience',
+  'specialization',
+  'profile_image',
+  'certificate',
+];
+
+const normalizeProfileForForm = (profileData) => {
+  const normalized = { ...profileData };
+  if (normalized.specialization && typeof normalized.specialization === 'object') {
+    normalized.specialization = normalized.specialization.id;
+  }
+  return normalized;
+};
+
+const extractErrorMessage = (error) => {
+  const data = error?.response?.data;
+  if (data?.errors && typeof data.errors === 'object') {
+    const firstVal = Object.values(data.errors)[0];
+    if (Array.isArray(firstVal) && firstVal[0]) return firstVal[0];
+    if (typeof firstVal === 'string') return firstVal;
+  }
+  return data?.message || data?.detail || 'An error occurred during profile update.';
+};
+
 const EditProfile = () => {
   const { profile, setProfile } = useTrainerStore();
   const [isLoading, setIsLoading] = useState(false);
-  const [isFetching, setIsFetching] = useState(true);
-  const [initialData, setInitialData] = useState(null);
+  const [isFetching, setIsFetching] = useState(() => !profile);
+  const [initialData, setInitialData] = useState(() =>
+    profile ? normalizeProfileForForm(profile) : null
+  );
 
   useEffect(() => {
-    const fetchProfile = async () => {
-      try {
-        if (!profile) {
-          const response = await trainerApi.getProfile();
-          if (response.success) {
-            setProfile(response.data);
-            
-            const data = { ...response.data };
-            if (data.specialization && typeof data.specialization === 'object') {
-              data.specialization = data.specialization.id;
-            }
-            setInitialData(data);
-          }
-        } else {
-          const data = { ...profile };
-          if (data.specialization && typeof data.specialization === 'object') {
-            data.specialization = data.specialization.id;
-          }
-          setInitialData(data);
-        }
-      } catch (error) {
-        toast.error('Failed to load profile data.');
-      } finally {
-        setIsFetching(false);
-      }
-    };
+    if (profile) {
+      return undefined;
+    }
 
-    fetchProfile();
+    let ignore = false;
+    trainerApi.getProfile()
+      .then((response) => {
+        if (ignore) return;
+        if (response.success) {
+          setProfile(response.data);
+          setInitialData(normalizeProfileForForm(response.data));
+        }
+      })
+      .catch(() => {
+        if (!ignore) toast.error('Failed to load profile data.');
+      })
+      .finally(() => {
+        if (!ignore) setIsFetching(false);
+      });
+
+    return () => {
+      ignore = true;
+    };
   }, [profile, setProfile]);
 
   const onSubmit = async (data) => {
     try {
       setIsLoading(true);
-      
+
       const formData = new FormData();
-      Object.keys(data).forEach(key => {
+      EDITABLE_FIELDS.forEach((key) => {
         if (key === 'profile_image' || key === 'certificate') {
           if (data[key] instanceof FileList && data[key].length > 0) {
             formData.append(key, data[key][0]);
@@ -59,10 +85,16 @@ const EditProfile = () => {
         }
       });
 
-      toast.error('Update functionality is under construction.');
-      
+      const response = await trainerApi.updateProfile(formData);
+      if (response.success) {
+        toast.success(response.message || 'Profile updated successfully!');
+        setProfile(response.data);
+        setInitialData(normalizeProfileForForm(response.data));
+      } else {
+        toast.error(response.message || 'Failed to update profile.');
+      }
     } catch (error) {
-      toast.error(error.response?.data?.message || 'An error occurred during profile update.');
+      toast.error(extractErrorMessage(error));
     } finally {
       setIsLoading(false);
     }

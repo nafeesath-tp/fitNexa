@@ -22,6 +22,8 @@ DEBUG = config("DEBUG", cast=bool)
 ALLOWED_HOSTS = ["127.0.0.1", "localhost", "0.0.0.0", "*"] if DEBUG else ["127.0.0.1", "localhost"]
 
 CORS_ALLOWED_ORIGINS = [
+    "http://localhost",
+    "http://127.0.0.1",
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     "http://localhost:5174",
@@ -35,6 +37,8 @@ CORS_ALLOWED_ORIGIN_REGEXES = [
 ]
 
 CSRF_TRUSTED_ORIGINS = [
+    "http://localhost",
+    "http://127.0.0.1",
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     "http://localhost:5174",
@@ -44,6 +48,8 @@ CSRF_TRUSTED_ORIGINS = [
 ]
 
 CORS_ALLOW_CREDENTIALS = True
+
+FRONTEND_URL = config("FRONTEND_URL", default="http://localhost:5173").rstrip("/")
 
 GOOGLE_OAUTH_CLIENT_ID = config("GOOGLE_OAUTH_CLIENT_ID", default="")
 
@@ -116,10 +122,21 @@ TEMPLATES = [
 WSGI_APPLICATION = 'fitNexa.wsgi.application'
 ASGI_APPLICATION  = 'fitNexa.asgi.application'
 
-# Django Channels — InMemoryChannelLayer for development (no Redis required)
+
 CHANNEL_LAYERS = {
     "default": {
-        "BACKEND": "channels.layers.InMemoryChannelLayer",
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {
+            "hosts": [{
+                "address": config(
+                    "CHANNEL_REDIS_URL",
+                    default="redis://127.0.0.1:6379/1",
+                ),
+                # Blocking bzpopmin reads wait 5s; redis-py 8 defaults socket_timeout=5s.
+                "socket_timeout": None,
+                "socket_connect_timeout": 5,
+            }],
+        },
     },
 }
 

@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Loader2 } from 'lucide-react';
 import { subscriptionApi } from '../../services/subscriptionApi';
 import { authApi } from '../../services/auth/authApi';
 import { useSubscriptionStore } from '../../stores/subscriptionStore';
 import { useAuthStore } from '../../stores/authStore';
+import { useNotificationStore } from '../../stores/notificationStore';
 import { getHomeRoute } from '../../utils/redirectUser';
 import toast from 'react-hot-toast';
 
@@ -27,11 +28,14 @@ export default function CheckoutSuccess() {
         // Since Stripe webhooks aren't hitting localhost directly, we manually confirm the payment
         // using the sub_id passed in the URL. In production, this would be handled strictly by webhooks.
         if (subId) {
-          await subscriptionApi.confirmPayment(subId).catch(() => {});
+          useNotificationStore.getState().suppressToast('SUBSCRIPTION_ACTIVATED');
+          await subscriptionApi.confirmPayment(subId).catch(() => {
+            useNotificationStore.getState().clearSuppressedToast('SUBSCRIPTION_ACTIVATED');
+          });
         }
 
         const res = await subscriptionApi.getCurrent();
-        if (res.success && res.data.payment_status === 'ACTIVE') {
+        if (res.success && res.data?.payment_status === 'ACTIVE') {
           setCurrentSubscription(res.data);
           upsertHistoryItem(res.data);
           
@@ -57,7 +61,7 @@ export default function CheckoutSuccess() {
           const currentUser = useAuthStore.getState().user;
           navigate(getHomeRoute(currentUser));
         }
-      } catch (err) {
+      } catch {
         setVerifying(false);
         const currentUser = useAuthStore.getState().user;
         navigate(getHomeRoute(currentUser));
@@ -65,7 +69,7 @@ export default function CheckoutSuccess() {
     };
 
     verifyPayment();
-  }, [sessionId, subId, navigate]);
+  }, [sessionId, subId, navigate, setCurrentSubscription, upsertHistoryItem]);
 
   return (
     <div className="flex flex-col items-center justify-center min-h-[70vh] px-4">

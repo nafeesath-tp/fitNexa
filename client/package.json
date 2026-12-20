@@ -16,6 +16,7 @@
     "@react-oauth/google": "^0.13.5",
     "@stripe/stripe-js": "^9.12.1",
     "@tailwindcss/vite": "^4.3.2",
+    "ajv": "^8.20.0",
     "axios": "^1.18.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",

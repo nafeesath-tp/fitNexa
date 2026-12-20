@@ -73,6 +73,11 @@ NOTIFICATION_DEFINITIONS = {
         "Your trainer account has been approved.",
         "/trainer/home",
     ),
+    NT.CLIENT_ASSIGNED: (
+        "New Client Assigned",
+        "A new client has been assigned to you.",
+        "/trainer/clients",
+    ),
     # Client
     NT.BOOKING_CONFIRMED: (
         "Booking Confirmed",
@@ -113,6 +118,11 @@ NOTIFICATION_DEFINITIONS = {
         "Session Reminder",
         "Your training session starts soon.",
         "/client/booking",
+    ),
+    NT.TRAINER_ASSIGNED: (
+        "Trainer Assigned",
+        "A trainer has been assigned to you.",
+        "/client/dashboard",
     ),
 }
 

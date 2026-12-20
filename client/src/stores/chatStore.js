@@ -3,15 +3,7 @@
  */
 import { create } from 'zustand';
 import { chatApi } from '../services/chatApi';
-
-const getWsBase = () => {
-  if (import.meta.env.VITE_WS_BASE) {
-    return import.meta.env.VITE_WS_BASE;
-  }
-  const protocol = typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const host = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
-  return `${protocol}//${host}:8000`;
-};
+import { getWsBase } from '../utils/wsUrl';
 
 let reconnectTimer = null;
 let reconnectAttempts = 0;
@@ -74,14 +66,14 @@ export const useChatStore = create((set, get) => ({
       conversations: state.conversations.map((c) =>
         c.id === get().activeConversationId
           ? {
-              ...c,
-              last_message: {
-                content: msg.content || (msg.file_name ? `📎 ${msg.file_name}` : ''),
-                created_at: msg.created_at,
-                sender_id: msg.sender_id,
-              },
-              updated_at: msg.created_at,
-            }
+            ...c,
+            last_message: {
+              content: msg.content || (msg.file_name ? `📎 ${msg.file_name}` : ''),
+              created_at: msg.created_at,
+              sender_id: msg.sender_id,
+            },
+            updated_at: msg.created_at,
+          }
           : c
       ),
     }));
