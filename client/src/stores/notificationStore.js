@@ -1,15 +1,7 @@
 import { create } from 'zustand';
 import toast from 'react-hot-toast';
 import { notificationsApi } from '../services/notificationsApi';
-
-const getWsBase = () => {
-  if (import.meta.env.VITE_WS_BASE) {
-    return import.meta.env.VITE_WS_BASE;
-  }
-  const protocol = typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const host = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
-  return `${protocol}//${host}:8000`;
-};
+import { getWsBase } from '../utils/wsUrl';
 
 let activeMounts = 0;
 let connectSeq = 0;
@@ -17,6 +9,7 @@ let reconnectTimer = null;
 let pollTimer = null;
 let reconnectAttempts = 0;
 let isExplicitDisconnect = false;
+const suppressedToastUntil = new Map();
 
 export const useNotificationStore = create((set, get) => ({
   notifications: [],
@@ -26,6 +19,18 @@ export const useNotificationStore = create((set, get) => ({
   wsConnected: false,
   wsConnecting: false,
   initializedForUserId: null,
+
+  suppressToast: (notificationType, windowMs = 10000) => {
+    if (notificationType) {
+      suppressedToastUntil.set(notificationType, Date.now() + windowMs);
+    }
+  },
+
+  clearSuppressedToast: (notificationType) => {
+    if (notificationType) {
+      suppressedToastUntil.delete(notificationType);
+    }
+  },
 
   fetchNotifications: async ({ silent = true } = {}) => {
     try {
@@ -160,8 +165,13 @@ export const useNotificationStore = create((set, get) => ({
                 incoming.notification_type === 'TRAINER_MESSAGE';
               const isOnChatPage =
                 typeof window !== 'undefined' && window.location.pathname.endsWith('/chat');
+              const suppressedUntil = suppressedToastUntil.get(incoming.notification_type) || 0;
+              if (suppressedUntil) {
+                suppressedToastUntil.delete(incoming.notification_type);
+              }
+              const isSuppressedSelfAction = suppressedUntil > Date.now();
 
-              if (!(isChatNotif && isOnChatPage)) {
+              if (!(isChatNotif && isOnChatPage) && !isSuppressedSelfAction) {
                 toast(incoming.message || incoming.title, {
                   id: isChatNotif ? 'latest-chat-message' : `notif-${incoming.id}`,
                   icon: '🔔',
@@ -175,8 +185,8 @@ export const useNotificationStore = create((set, get) => ({
                 typeof data.unread_count === 'number' ? data.unread_count : state.unreadCount,
               notifications: data.notification_id
                 ? state.notifications.map((n) =>
-                    n.id === data.notification_id ? { ...n, is_read: true } : n
-                  )
+                  n.id === data.notification_id ? { ...n, is_read: true } : n
+                )
                 : state.notifications.map((n) => ({ ...n, is_read: true })),
             }));
           }
@@ -261,6 +271,7 @@ export const useNotificationStore = create((set, get) => ({
 
   clearNotifications: () => {
     activeMounts = 0;
+    suppressedToastUntil.clear();
     get().disconnectWs();
     set({ notifications: [], unreadCount: 0, loading: false, initializedForUserId: null });
   },

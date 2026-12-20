@@ -404,6 +404,93 @@ class NotificationSystemTests(TestCase):
         upcoming_ps.refresh_from_db()
         self.assertIsNotNone(upcoming_ps.reminder_sent_at)
 
+    def test_trainer_assignment_notifies_both_client_and_trainer(self):
+        from client_management.services import assign_trainer_to_client, reassign_trainer
+
+        assigned_client = User.objects.create_user(
+            email="assign_client@fitnexa.com",
+            password="Password123!",
+            role=User.Role.CLIENT,
+            is_verified=True,
+        )
+        ClientProfile.objects.create(user=assigned_client, first_name="Alex", last_name="Client", session_credits=12)
+        ClientSubscription.objects.create(
+            client=assigned_client,
+            plan=self.premium_plan,
+            billing_cycle=ClientSubscription.BillingCycle.MONTHLY,
+            payment_status=ClientSubscription.PaymentStatus.ACTIVE,
+            amount_paid=Decimal("84.00"),
+        )
+        second_trainer = User.objects.create_user(
+            email="assign_trainer2@fitnexa.com",
+            password="Password123!",
+            role=User.Role.TRAINER,
+            is_verified=True,
+        )
+        TrainerProfile.objects.create(
+            user=second_trainer,
+            first_name="Sam",
+            last_name="Coach",
+            phone="+919876543210",
+            bio="Strength and conditioning specialist with years of coaching.",
+            specialization=self.specialization,
+            experience=4,
+            approval_status=TrainerProfile.ApprovalStatus.APPROVED,
+        )
+
+        # Initial assignment notifies both client and trainer
+        assignment = assign_trainer_to_client(self.admin, assigned_client, self.trainer)
+        self.assertEqual(
+            Notification.objects.filter(
+                recipient=assigned_client,
+                notification_type=NT.TRAINER_ASSIGNED,
+                related_object_id=assignment.id,
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            Notification.objects.filter(
+                recipient=self.trainer,
+                notification_type=NT.CLIENT_ASSIGNED,
+                related_object_id=assignment.id,
+            ).count(),
+            1,
+        )
+
+        # Updating notes for the same active trainer should not duplicate notifications
+        assign_trainer_to_client(self.admin, assigned_client, self.trainer, notes="Updated note")
+        self.assertEqual(
+            Notification.objects.filter(
+                recipient=assigned_client,
+                notification_type=NT.TRAINER_ASSIGNED,
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            Notification.objects.filter(
+                recipient=self.trainer,
+                notification_type=NT.CLIENT_ASSIGNED,
+            ).count(),
+            1,
+        )
+
+        # Reassigning to a new approved trainer notifies client and new trainer
+        reassign_trainer(self.admin, assigned_client.id, second_trainer.id)
+        self.assertEqual(
+            Notification.objects.filter(
+                recipient=assigned_client,
+                notification_type=NT.TRAINER_ASSIGNED,
+            ).count(),
+            2,
+        )
+        self.assertEqual(
+            Notification.objects.filter(
+                recipient=second_trainer,
+                notification_type=NT.CLIENT_ASSIGNED,
+            ).count(),
+            1,
+        )
+
     def test_celery_task_sends_session_reminders_once_using_reminder_sent_at(self):
         second_client = User.objects.create_user(
             email="notif_client2@fitnexa.com",

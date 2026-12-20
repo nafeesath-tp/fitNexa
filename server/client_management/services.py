@@ -1,4 +1,5 @@
 from django.shortcuts import get_object_or_404
+from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -40,6 +41,17 @@ def get_admin_client_assignments(query_params=None):
     return serializer.data
 
 
+def _user_display_name(user, profile_attr: str) -> str:
+    profile = getattr(user, profile_attr, None)
+    full_name = (
+        f"{getattr(profile, 'first_name', '')} {getattr(profile, 'last_name', '')}".strip()
+        if profile
+        else ""
+    )
+    return full_name or getattr(user, "email", "")
+
+
+@transaction.atomic
 def assign_trainer_to_client(admin_user, client, trainer, notes=""):
     """
     Assigns or reassigns an approved trainer to a client.
@@ -51,6 +63,13 @@ def assign_trainer_to_client(admin_user, client, trainer, notes=""):
     if not active_sub or active_sub.plan.name == 'FREE':
         raise ValidationError("Trainers can only be assigned to clients on Group or Premium plans.")
 
+    existing = TrainerAssignment.objects.filter(client=client).first()
+    assignment_changed = (
+        existing is None
+        or existing.trainer_id != trainer.id
+        or not existing.is_active
+    )
+
     assignment, created = TrainerAssignment.objects.update_or_create(
         client=client,
         defaults={
@@ -60,6 +79,27 @@ def assign_trainer_to_client(admin_user, client, trainer, notes=""):
             "notes": notes,
         }
     )
+
+    if created or assignment_changed:
+        from notifications.models import Notification
+        from notifications.services import create_notification
+
+        trainer_name = _user_display_name(trainer, "trainer_profile")
+        client_name = _user_display_name(client, "client_profile")
+
+        create_notification(
+            recipient=client,
+            notification_type=Notification.NotificationType.TRAINER_ASSIGNED,
+            message=f"Trainer {trainer_name} has been assigned to you.",
+            related_object_id=assignment.id,
+        )
+        create_notification(
+            recipient=trainer,
+            notification_type=Notification.NotificationType.CLIENT_ASSIGNED,
+            message=f"Client {client_name} has been assigned to you.",
+            related_object_id=assignment.id,
+        )
+
     return assignment
 
 

@@ -13,6 +13,15 @@ export const trainerApi = {
         const response = await axiosInstance.get('/api/trainer/profile/');
         return response.data;
     },
+
+    // Update trainer profile (supports partial FormData or JSON updates)
+    updateProfile: async (data) => {
+        const isFormData = data instanceof FormData;
+        const response = isFormData
+            ? await axiosInstance.patchForm('/api/trainer/profile/', data)
+            : await axiosInstance.patch('/api/trainer/profile/', data);
+        return response.data;
+    },
     
     // Get public specializations
     getSpecializations: async () => {

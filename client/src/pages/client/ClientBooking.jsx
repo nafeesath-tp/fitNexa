@@ -7,6 +7,7 @@ import { cn } from '../../utils/cn';
 import { useNavigate } from 'react-router-dom';
 import { videoSessionsApi } from '../../services/videoSessionsApi';
 import { useClientStore } from '../../stores/clientStore';
+import { useNotificationStore } from '../../stores/notificationStore';
 import { clientApi } from '../../services/client/clientApi';
 import { formatTime12Hour, getLocalDateString, isSlotPast } from '../../utils/slotTime';
 
@@ -97,6 +98,8 @@ export default function ClientBooking() {
 
   const handleBook = async () => {
     if (!selectedSlot) return;
+    const notifType = rescheduleSession ? 'SESSION_RESCHEDULED' : 'BOOKING_CONFIRMED';
+    useNotificationStore.getState().suppressToast(notifType);
     try {
       if (rescheduleSession) {
         await schedulingApi.rescheduleSession(rescheduleSession.id, selectedSlot.id);
@@ -113,6 +116,7 @@ export default function ClientBooking() {
         await refreshProfile();
       }
     } catch (error) {
+      useNotificationStore.getState().clearSuppressedToast(notifType);
       toast.error(error.response?.data?.detail || 'Failed to complete booking. You may have exceeded your weekly limit or have no credits.');
     }
   };
@@ -125,12 +129,14 @@ export default function ClientBooking() {
       variant: "danger",
     });
     if (!confirmed) return;
+    useNotificationStore.getState().suppressToast('BOOKING_CANCELLED');
     try {
       await schedulingApi.cancelSession(sessionId);
       toast.success('Session cancelled. Your credit has been refunded.');
       fetchMySessions();
       await refreshProfile();
-    } catch (error) {
+    } catch {
+      useNotificationStore.getState().clearSuppressedToast('BOOKING_CANCELLED');
       toast.error('Failed to cancel session.');
     }
   };

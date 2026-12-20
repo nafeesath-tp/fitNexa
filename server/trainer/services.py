@@ -44,3 +44,32 @@ def submit_trainer_onboarding(user, validated_data):
     notify_admins(Notification.NotificationType.TRAINER_ONBOARDING_SUBMITTED, related_object_id=profile.id)
 
     return profile
+
+
+def update_trainer_profile(user, validated_data):
+    """
+    Update supplied fields on the authenticated trainer's existing profile
+    without altering approval status.
+    """
+    profile = TrainerProfile.objects.filter(user=user).first()
+    if not profile:
+        raise serializers.ValidationError(
+            {"detail": "Onboarding profile not found. Please complete onboarding first."}
+        )
+
+    updates = {
+        attr: value
+        for attr, value in validated_data.items()
+        if not (attr in ("profile_image", "certificate") and value is None)
+    }
+
+    if not updates:
+        raise serializers.ValidationError(
+            {"detail": "No fields provided for update."}
+        )
+
+    for attr, value in updates.items():
+        setattr(profile, attr, value)
+
+    profile.save()
+    return profile

@@ -35,11 +35,27 @@ const TrainerProfileForm = ({ initialValues = {}, onSubmit, isLoading, isEditMod
     fetchSpecializations();
   }, []);
 
-  const { register, handleSubmit, trigger, clearErrors, formState: { errors } } = useForm({
+  const { register, handleSubmit, trigger, clearErrors, reset, setValue, formState: { errors, dirtyFields } } = useForm({
     resolver: zodResolver(trainerProfileSchema),
     mode: 'onBlur',
     defaultValues: initialValues
   });
+
+  useEffect(() => {
+    if (initialValues && Object.keys(initialValues).length > 0) {
+      reset(initialValues);
+    }
+  }, [initialValues, reset]);
+
+  useEffect(() => {
+    if (
+      specializations.length > 0 &&
+      initialValues?.specialization &&
+      !dirtyFields.specialization
+    ) {
+      setValue('specialization', String(initialValues.specialization));
+    }
+  }, [specializations, initialValues?.specialization, dirtyFields.specialization, setValue]);
 
   const nextStep = async (e) => {
     if (e) {

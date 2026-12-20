@@ -1,9 +1,18 @@
 import axios from 'axios';
 
+/**
+ * Normalize VITE_API_BASE_URL so service calls starting with `/api/...`
+ * never produce duplicate `/api/api/...` paths.
+ */
+const normalizeApiBaseUrl = (rawUrl) => {
+    if (!rawUrl) return '';
+    return rawUrl.trim().replace(/\/+$/, '').replace(/\/api$/i, '');
+};
+
 const api = axios.create({
     // Using localhost instead of 127.0.0.1 matches the frontend URL (localhost:5173).
     // This makes it a Same-Site request, allowing SameSite=Lax cookies to be sent correctly!
-    baseURL: 'http://localhost:8000',
+    baseURL: normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL),
     withCredentials: true,
     headers: {
         'Content-Type': 'application/json',
@@ -61,7 +70,7 @@ api.interceptors.response.use(
                 return new Promise((resolve, reject) => {
                     failedQueue.push({ resolve, reject });
                 }).then(() => api(originalRequest))
-                  .catch((err) => Promise.reject(err));
+                    .catch((err) => Promise.reject(err));
             }
 
             originalRequest._retry = true;
