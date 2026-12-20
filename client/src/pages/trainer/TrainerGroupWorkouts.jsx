@@ -6,6 +6,7 @@ import { confirmDialog } from '../../components/ui/CustomAlert';
 import { cn } from '../../utils/cn';
 import { useNavigate } from 'react-router-dom';
 import { videoSessionsApi } from '../../services/videoSessionsApi';
+import { deduplicateRequest } from '../../utils/requestDeduplication';
 
 const LEVELS = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'];
 const levelColors = {
@@ -41,7 +42,10 @@ export default function TrainerGroupWorkouts() {
   const fetchWorkouts = async () => {
     try {
       setLoading(true);
-      const res = await groupWorkoutsApi.getTrainerWorkouts();
+      const res = await deduplicateRequest(
+        'trainer-group-workouts',
+        () => groupWorkoutsApi.getTrainerWorkouts()
+      );
       setWorkouts(res);
       if (res.length > 0 && !selectedWorkout) setSelectedWorkout(res[0]);
     } catch { toast.error('Failed to load group workouts'); }
@@ -216,7 +220,7 @@ export default function TrainerGroupWorkouts() {
                           onClick={() => setSelectedSession(s)}
                         >
                           <td className="px-5 py-3 text-white font-medium">{new Date(s.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</td>
-                          <td className="px-5 py-3 text-gray-400"><Clock className="inline w-3 h-3 mr-1" />{s.start_time?.slice(0,5)} – {s.end_time?.slice(0,5)}</td>
+                          <td className="px-5 py-3 text-gray-400"><Clock className="inline w-3 h-3 mr-1" />{s.start_time?.slice(0, 5)} – {s.end_time?.slice(0, 5)}</td>
                           <td className="px-5 py-3">
                             <div className="flex items-center gap-2">
                               <div className="w-20 h-1.5 bg-border rounded-full overflow-hidden">
@@ -228,7 +232,7 @@ export default function TrainerGroupWorkouts() {
                           <td className="px-5 py-3">
                             <span className={cn("text-xs font-bold px-2 py-0.5 rounded",
                               s.status === 'SCHEDULED' ? "bg-primary/10 text-primary" :
-                              s.status === 'COMPLETED' ? "bg-green-400/10 text-green-400" : "bg-red-400/10 text-red-400"
+                                s.status === 'COMPLETED' ? "bg-green-400/10 text-green-400" : "bg-red-400/10 text-red-400"
                             )}>{s.status}</span>
                           </td>
                           <td className="px-5 py-3 text-right" onClick={e => e.stopPropagation()}>
@@ -286,27 +290,27 @@ export default function TrainerGroupWorkouts() {
             <form onSubmit={handleCreateWorkout} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Title</label>
-                <input required value={workoutForm.title} onChange={e => setWorkoutForm({...workoutForm, title: e.target.value})}
+                <input required value={workoutForm.title} onChange={e => setWorkoutForm({ ...workoutForm, title: e.target.value })}
                   className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-white focus:border-primary focus:outline-none text-sm"
                   placeholder="e.g. Beginner Yoga" />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Level</label>
-                  <select value={workoutForm.level} onChange={e => setWorkoutForm({...workoutForm, level: e.target.value})}
+                  <select value={workoutForm.level} onChange={e => setWorkoutForm({ ...workoutForm, level: e.target.value })}
                     className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-white focus:border-primary focus:outline-none text-sm">
                     {LEVELS.map(l => <option key={l} value={l}>{l[0] + l.slice(1).toLowerCase()}</option>)}
                   </select>
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Capacity</label>
-                  <input type="number" min={1} value={workoutForm.capacity} onChange={e => setWorkoutForm({...workoutForm, capacity: e.target.value})}
+                  <input type="number" min={1} value={workoutForm.capacity} onChange={e => setWorkoutForm({ ...workoutForm, capacity: e.target.value })}
                     className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-white focus:border-primary focus:outline-none text-sm" />
                 </div>
               </div>
               <div>
                 <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Description</label>
-                <textarea value={workoutForm.description} onChange={e => setWorkoutForm({...workoutForm, description: e.target.value})}
+                <textarea value={workoutForm.description} onChange={e => setWorkoutForm({ ...workoutForm, description: e.target.value })}
                   className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-white focus:border-primary focus:outline-none text-sm h-20 resize-none"
                   placeholder="Optional description..." />
               </div>
@@ -328,18 +332,18 @@ export default function TrainerGroupWorkouts() {
             <form onSubmit={handleCreateSession} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Date</label>
-                <input type="date" required value={sessionForm.date} onChange={e => setSessionForm({...sessionForm, date: e.target.value})}
+                <input type="date" required value={sessionForm.date} onChange={e => setSessionForm({ ...sessionForm, date: e.target.value })}
                   className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-white focus:border-primary focus:outline-none text-sm" />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Start</label>
-                  <input type="time" required value={sessionForm.start_time} onChange={e => setSessionForm({...sessionForm, start_time: e.target.value})}
+                  <input type="time" required value={sessionForm.start_time} onChange={e => setSessionForm({ ...sessionForm, start_time: e.target.value })}
                     className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-white focus:border-primary focus:outline-none text-sm" />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-gray-500 uppercase mb-1">End</label>
-                  <input type="time" required value={sessionForm.end_time} onChange={e => setSessionForm({...sessionForm, end_time: e.target.value})}
+                  <input type="time" required value={sessionForm.end_time} onChange={e => setSessionForm({ ...sessionForm, end_time: e.target.value })}
                     className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-white focus:border-primary focus:outline-none text-sm" />
                 </div>
               </div>

@@ -873,14 +873,20 @@ class FinancialSafetyAndRemainingPhasesTestCase(TestCase):
         self.assertFalse(TrainerEarning.objects.filter(personal_session=session_early).exists())
 
         # 2. Late cancellation (past session start time)
-        slot_past = TrainerSlot.objects.create(
+        slot_late = TrainerSlot.objects.create(
             trainer=self.trainer_user,
-            date=date.today() - timezone.timedelta(days=1),
+            date=date.today() + timezone.timedelta(days=1),
             start_time=time(10, 0),
             end_time=time(11, 0),
             status=TrainerSlot.Status.AVAILABLE,
         )
-        session_late = sched_services.book_session(self.client_user, slot_past.id)
+        session_late = sched_services.book_session(self.client_user, slot_late.id)
+        # Backdate session to simulate cancelling after the session start time has passed
+        from scheduling.models import PersonalTrainingSession
+        PersonalTrainingSession.objects.filter(id=session_late.id).update(
+            date=date.today() - timezone.timedelta(days=1)
+        )
+        session_late.refresh_from_db()
         bal_before = self.trainer_wallet.available_balance
         sched_services.cancel_session(self.client_user, session_late.id, is_trainer=False)
 
@@ -1001,11 +1007,11 @@ class FinancialSafetyAndRemainingPhasesTestCase(TestCase):
 
         initial_available = self.trainer_wallet.available_balance
 
-        # 1. Request payout of ₹300
-        payout1 = request_trainer_payout(self.trainer_user, Decimal("300.00"))
+        # 1. Request payout of ₹500
+        payout1 = request_trainer_payout(self.trainer_user, Decimal("500.00"))
         self.trainer_wallet.refresh_from_db()
-        self.assertEqual(self.trainer_wallet.available_balance, initial_available - Decimal("300.00"))
-        self.assertEqual(self.trainer_wallet.reserved_balance, Decimal("300.00"))
+        self.assertEqual(self.trainer_wallet.available_balance, initial_available - Decimal("500.00"))
+        self.assertEqual(self.trainer_wallet.reserved_balance, Decimal("500.00"))
 
         # 2. Admin rejects
         reject_payout_by_admin(payout1.id, self.admin_user, failure_reason="Incorrect account details")
@@ -1013,20 +1019,20 @@ class FinancialSafetyAndRemainingPhasesTestCase(TestCase):
         self.assertEqual(self.trainer_wallet.available_balance, initial_available)
         self.assertEqual(self.trainer_wallet.reserved_balance, Decimal("0.00"))
 
-        # 3. New payout of ₹400
-        payout2 = request_trainer_payout(self.trainer_user, Decimal("400.00"))
+        # 3. New payout of ₹600
+        payout2 = request_trainer_payout(self.trainer_user, Decimal("600.00"))
         process_payout_by_admin(payout2.id, self.admin_user)
         confirm_payout_by_admin(payout2.id, self.admin_user, payment_reference="UTR_TEST_998877")
 
         self.trainer_wallet.refresh_from_db()
-        self.assertEqual(self.trainer_wallet.available_balance, initial_available - Decimal("400.00"))
+        self.assertEqual(self.trainer_wallet.available_balance, initial_available - Decimal("600.00"))
         self.assertEqual(self.trainer_wallet.reserved_balance, Decimal("0.00"))
-        self.assertEqual(self.trainer_wallet.total_withdrawn, Decimal("400.00"))
+        self.assertEqual(self.trainer_wallet.total_withdrawn, Decimal("600.00"))
 
         debit_tx = WalletTransaction.objects.filter(payout=payout2).first()
         self.assertIsNotNone(debit_tx)
         self.assertEqual(debit_tx.transaction_type, WalletTransaction.TransactionType.DEBIT_PAYOUT)
-        self.assertEqual(debit_tx.amount, Decimal("400.00"))
+        self.assertEqual(debit_tx.amount, Decimal("600.00"))
 
     # ── Phase 6: Admin and Trainer APIs ──────────────────────────────────────
 
@@ -1295,7 +1301,7 @@ class FinancialSafetyAndRemainingPhasesTestCase(TestCase):
             reject_payout_by_admin,
         )
 
-        payout = request_trainer_payout(self.trainer_user, Decimal("200.00"))
+        payout = request_trainer_payout(self.trainer_user, Decimal("500.00"))
         # Artificially tamper reserved_balance to simulate corruption
         self.trainer_wallet.reserved_balance = Decimal("50.00")
         self.trainer_wallet.save(update_fields=["reserved_balance"])
@@ -1663,13 +1669,13 @@ class FinancialSafetyAndRemainingPhasesTestCase(TestCase):
         initial_available = self.trainer_wallet.available_balance
 
         # 1. Request payout -> creates RESERVE_PAYOUT
-        payout1 = request_trainer_payout(self.trainer_user, Decimal("100.00"))
+        payout1 = request_trainer_payout(self.trainer_user, Decimal("600.00"))
         tx_reserve = WalletTransaction.objects.filter(
             payout=payout1,
             transaction_type=WalletTransaction.TransactionType.RESERVE_PAYOUT,
         ).first()
         self.assertIsNotNone(tx_reserve)
-        self.assertEqual(tx_reserve.amount, Decimal("100.00"))
+        self.assertEqual(tx_reserve.amount, Decimal("600.00"))
 
         # 2. Reject payout -> creates RELEASE_PAYOUT
         reject_payout_by_admin(payout1.id, self.admin_user, failure_reason="Incorrect bank details")
@@ -1678,10 +1684,10 @@ class FinancialSafetyAndRemainingPhasesTestCase(TestCase):
             transaction_type=WalletTransaction.TransactionType.RELEASE_PAYOUT,
         ).first()
         self.assertIsNotNone(tx_release)
-        self.assertEqual(tx_release.amount, Decimal("100.00"))
+        self.assertEqual(tx_release.amount, Decimal("600.00"))
 
         # 3. Request new payout and confirm -> creates DEBIT_PAYOUT
-        payout2 = request_trainer_payout(self.trainer_user, Decimal("50.00"))
+        payout2 = request_trainer_payout(self.trainer_user, Decimal("500.00"))
         confirm_payout_by_admin(payout2.id, self.admin_user, payment_reference="UTR_PAYOUT_VERIFIED_777")
         tx_debit = WalletTransaction.objects.filter(
             payout=payout2,
@@ -1689,6 +1695,104 @@ class FinancialSafetyAndRemainingPhasesTestCase(TestCase):
         ).first()
         self.assertIsNotNone(tx_debit)
         self.assertEqual(tx_debit.reference_id, "UTR_PAYOUT_VERIFIED_777")
+
+    def test_usd_subscription_converts_admin_revenue_and_trainer_earnings_to_inr(self):
+        """Client pays $84 USD via Stripe; Admin analytics and Trainer earnings receive INR (₹7,056 / ₹470.40)."""
+        from datetime import date, time
+        from subscriptions import services as sub_services
+        from payments import services as pay_services
+        from scheduling.models import TrainerSlot, PersonalTrainingSession
+
+        usd_client = User.objects.create_user(
+            email="usd_client_test@fitnexa.com",
+            password="TestPassword123!",
+            role=User.Role.CLIENT,
+        )
+        ClientProfile.objects.create(user=usd_client, first_name="USD", last_name="Client", session_credits=0)
+
+        usd_sub = ClientSubscription.objects.create(
+            client=usd_client,
+            plan=self.premium_plan,
+            billing_cycle=ClientSubscription.BillingCycle.MONTHLY,
+            payment_status=ClientSubscription.PaymentStatus.PENDING,
+            amount_paid=Decimal("84.00"),
+            currency="USD",
+            stripe_session_id="cs_usd_test_84",
+        )
+        pay_services.record_payment_transaction(
+            subscription=usd_sub,
+            amount=Decimal("84.00"),
+            currency="USD",
+            payment_gateway="STRIPE",
+            status=PaymentTransaction.Status.PENDING,
+            stripe_session_id="cs_usd_test_84",
+            idempotency_key="STRIPE_CHECKOUT_cs_usd_test_84",
+        )
+
+        # Confirming payment updates the existing USD Stripe transaction without creating a duplicate INR $84 row
+        sub_services.confirm_subscription_payment(usd_client, usd_sub.id)
+        txs = PaymentTransaction.objects.filter(subscription=usd_sub)
+        self.assertEqual(txs.count(), 1)
+        self.assertEqual(txs.first().currency, "USD")
+        self.assertEqual(txs.first().status, PaymentTransaction.Status.SUCCESS)
+
+        # Failed USD charge is also stored in USD
+        pay_services.handle_failed_payment_transaction(
+            subscription=usd_sub,
+            reason="Card declined",
+            stripe_session_id="cs_usd_failed_84",
+        )
+
+        slot = TrainerSlot.objects.create(
+            trainer=self.trainer_user,
+            date=date.today(),
+            start_time=time(16, 0),
+            end_time=time(17, 0),
+            status=TrainerSlot.Status.BOOKED,
+        )
+        session = PersonalTrainingSession.objects.create(
+            client=usd_client,
+            trainer=self.trainer_user,
+            slot=slot,
+            date=slot.date,
+            start_time=slot.start_time,
+            end_time=slot.end_time,
+            status=PersonalTrainingSession.Status.COMPLETED,
+        )
+
+        bal_before = self.trainer_wallet.available_balance
+        earning = pay_services.process_personal_session_completion(session)
+        # $84 * ₹84 = ₹7,056 -> / 12 = ₹588.00 gross -> 20% = ₹117.60 platform, 80% = ₹470.40 trainer
+        self.assertEqual(earning.gross_amount, Decimal("588.00"))
+        self.assertEqual(earning.platform_fee, Decimal("117.60"))
+        self.assertEqual(earning.trainer_amount, Decimal("470.40"))
+
+        self.trainer_wallet.refresh_from_db()
+        self.assertEqual(self.trainer_wallet.available_balance, bal_before + Decimal("470.40"))
+
+        self.client_api.force_authenticate(user=self.admin_user)
+        admin_res = self.client_api.get("/api/payments/admin/analytics/")
+        self.assertEqual(admin_res.status_code, 200)
+        rev = admin_res.data["data"]["revenue"]
+        dis = admin_res.data["data"]["disruptions"]
+        self.assertEqual(Decimal(str(rev["gross_revenue"])), Decimal("7056.00"))
+        self.assertEqual(Decimal(str(rev["platform_commission"])), Decimal("117.60"))
+        self.assertEqual(Decimal(str(rev["trainer_earnings"])), Decimal("470.40"))
+        self.assertEqual(Decimal(str(dis["failed_payments_amount"])), Decimal("7056.00"))
+
+    def test_minimum_payout_enforces_500_inr(self):
+        """Payout requests below ₹500.00 are rejected in both service and API."""
+        from payments.services import request_trainer_payout
+
+        with self.assertRaises(ValueError):
+            request_trainer_payout(self.trainer_user, Decimal("499.99"))
+
+        self.client_api.force_authenticate(user=self.trainer_user)
+        bad_res = self.client_api.post("/api/payments/trainer/payouts/", {"amount": "499.99"}, format="json")
+        self.assertEqual(bad_res.status_code, 400)
+
+        ok_res = self.client_api.post("/api/payments/trainer/payouts/", {"amount": "500.00"}, format="json")
+        self.assertEqual(ok_res.status_code, 201)
 
 
 

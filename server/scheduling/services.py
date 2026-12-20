@@ -132,6 +132,20 @@ def unblock_date_and_slots(trainer, date):
 
 # ── Booking Services (Module 13) ─────────────────────────────────────────────
 
+def _get_slot_end_datetime(slot):
+    """Return timezone-aware end datetime for a TrainerSlot."""
+    current_tz = timezone.get_current_timezone()
+    end_dt = datetime.combine(slot.date, slot.end_time)
+    if timezone.is_naive(end_dt):
+        end_dt = timezone.make_aware(end_dt, current_tz)
+    return end_dt
+
+COUNTABLE_SESSION_STATUSES = (
+    PersonalTrainingSession.Status.BOOKED,
+    PersonalTrainingSession.Status.RESCHEDULED,
+    PersonalTrainingSession.Status.COMPLETED,
+)
+
 def _verify_assignment(client, trainer):
     if not TrainerAssignment.objects.filter(client=client, trainer=trainer, is_active=True).exists():
         raise ValueError("You do not have an active assignment with this trainer.")
@@ -149,6 +163,20 @@ def _verify_no_overlap(client, date, start_time, end_time, exclude_session_id=No
     if overlapping.exists():
         raise ValueError("You already have a session booked during this time.")
 
+def _verify_daily_limit(client, date, exclude_session_id=None):
+    """Ensure a client cannot have more than one booked, rescheduled, or completed session on the same date."""
+    same_day_sessions = PersonalTrainingSession.objects.filter(
+        client=client,
+        date=date,
+        status__in=COUNTABLE_SESSION_STATUSES,
+    )
+    if exclude_session_id:
+        same_day_sessions = same_day_sessions.exclude(id=exclude_session_id)
+    if same_day_sessions.exists():
+        raise ValueError(
+            "You already have a session booked or completed for this date. Only 1 session per day is allowed."
+        )
+
 def book_session(client, slot_id, notes=""):
     with transaction.atomic():
         from client.models import ClientProfile
@@ -161,9 +189,13 @@ def book_session(client, slot_id, notes=""):
             
         if slot.status != TrainerSlot.Status.AVAILABLE:
             raise ValueError("This slot is no longer available.")
-            
+
+        if timezone.now() >= _get_slot_end_datetime(slot):
+            raise ValueError("This slot time has already passed.")
+
         _verify_assignment(client, slot.trainer)
         _verify_no_overlap(client, slot.date, slot.start_time, slot.end_time)
+        _verify_daily_limit(client, slot.date)
 
         # Verify active, unexpired Premium subscription before booking
         from subscriptions.models import ClientSubscription, SubscriptionPlan
@@ -198,7 +230,7 @@ def book_session(client, slot_id, notes=""):
             client=client,
             date__iso_year=target_year,
             date__week=target_week,
-            status__in=[PersonalTrainingSession.Status.BOOKED, PersonalTrainingSession.Status.RESCHEDULED, PersonalTrainingSession.Status.COMPLETED]
+            status__in=COUNTABLE_SESSION_STATUSES
         ).count()
         
         if weekly_sessions_count >= 4:
@@ -223,6 +255,19 @@ def book_session(client, slot_id, notes=""):
         profile.save(update_fields=['session_credits'])
         record_session_credit_consumption(client=client, session=session, session_type="PERSONAL")
 
+        from notifications.models import Notification
+        from notifications.services import create_notification
+        create_notification(
+            recipient=session.trainer,
+            notification_type=Notification.NotificationType.SESSION_BOOKED,
+            related_object_id=session.id,
+        )
+        create_notification(
+            recipient=session.client,
+            notification_type=Notification.NotificationType.BOOKING_CONFIRMED,
+            related_object_id=session.id,
+        )
+
         return session
 
 def reschedule_session(client, session_id, new_slot_id):
@@ -242,11 +287,15 @@ def reschedule_session(client, session_id, new_slot_id):
             
         if new_slot.status != TrainerSlot.Status.AVAILABLE:
             raise ValueError("New slot is no longer available.")
-            
+
+        if timezone.now() >= _get_slot_end_datetime(new_slot):
+            raise ValueError("This slot time has already passed.")
+
         if session.trainer != new_slot.trainer:
             raise ValueError("Cannot reschedule with a different trainer through this endpoint.")
 
         _verify_no_overlap(client, new_slot.date, new_slot.start_time, new_slot.end_time, exclude_session_id=session.id)
+        _verify_daily_limit(client, new_slot.date, exclude_session_id=session.id)
 
         old_slot = session.slot
         
@@ -264,7 +313,16 @@ def reschedule_session(client, session_id, new_slot_id):
         session.start_time = new_slot.start_time
         session.end_time = new_slot.end_time
         session.status = PersonalTrainingSession.Status.RESCHEDULED
+        session.reminder_sent_at = None
         session.save()
+
+        from notifications.models import Notification
+        from notifications.services import create_notification
+        create_notification(
+            recipient=session.client,
+            notification_type=Notification.NotificationType.SESSION_RESCHEDULED,
+            related_object_id=session.id,
+        )
         
         return session
 
@@ -318,6 +376,20 @@ def cancel_session(user, session_id, is_trainer=False):
             # Late cancellation: credit is consumed, trainer receives 80% share
             process_personal_session_late_cancellation(session)
 
+        from notifications.models import Notification
+        from notifications.services import create_notification
+        create_notification(
+            recipient=session.client,
+            notification_type=Notification.NotificationType.BOOKING_CANCELLED,
+            related_object_id=session.id,
+        )
+        if not is_trainer:
+            create_notification(
+                recipient=session.trainer,
+                notification_type=Notification.NotificationType.SESSION_CANCELLED_BY_CLIENT,
+                related_object_id=session.id,
+            )
+
         return session
 
 def complete_session(trainer, session_id):
@@ -362,6 +434,8 @@ def record_client_no_show(trainer, session_id):
 
         if now < session_start_dt:
             raise ValueError("Cannot mark a future session as no-show.")
+
+        slot = session.slot
 
         if slot:
             slot.status = TrainerSlot.Status.AVAILABLE

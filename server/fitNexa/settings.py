@@ -80,6 +80,7 @@ INSTALLED_APPS = [
     'video_sessions',
     'channels',
     'chat',
+    'notifications',
     'payments',
 ]
 
@@ -160,7 +161,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'Asia/Kolkata'
 
 USE_I18N = True
 
@@ -264,14 +265,10 @@ LIVEKIT_API_KEY = config("LIVEKIT_API_KEY", default="")
 LIVEKIT_API_SECRET = config("LIVEKIT_API_SECRET", default="")
 LIVEKIT_URL = config("LIVEKIT_URL", default="")
 
-# Google Gemini AI Configuration
-GEMINI_API_KEY = config('GEMINI_API_KEY', default='')
+GEMINI_API_KEY = config("GEMINI_API_KEY")
 
 # Celery Configuration
-# In development (no Redis running), tasks execute synchronously in the same
-# Django process via CELERY_TASK_ALWAYS_EAGER=True. This means .delay() calls
-# run inline — no broker, no worker process, no Redis required.
-# In production, set CELERY_TASK_ALWAYS_EAGER=False and start a Redis broker + worker.
+
 CELERY_BROKER_URL = config("CELERY_BROKER_URL", default="redis://127.0.0.1:6379/0")
 CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
@@ -282,3 +279,10 @@ CELERY_TASK_TRACK_STARTED = True
 # Flip to False in production when a real Celery worker + Redis is available.
 CELERY_TASK_ALWAYS_EAGER = config("CELERY_TASK_ALWAYS_EAGER", default=True, cast=bool)
 CELERY_TASK_EAGER_PROPAGATES = True  # Surface exceptions immediately in development
+
+CELERY_BEAT_SCHEDULE = {
+    "send-upcoming-session-reminders": {
+        "task": "notifications.tasks.send_upcoming_session_reminders",
+        "schedule": 60.0,
+    },
+}

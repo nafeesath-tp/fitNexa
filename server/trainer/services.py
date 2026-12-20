@@ -29,11 +29,18 @@ def submit_trainer_onboarding(user, validated_data):
         profile.approval_status = TrainerProfile.ApprovalStatus.PENDING
         profile.rejection_reason = None
         profile.save()
+        from notifications.models import Notification
+        from notifications.services import notify_admins
+        notify_admins(Notification.NotificationType.TRAINER_ONBOARDING_SUBMITTED, related_object_id=profile.id)
         return profile
 
     profile = TrainerProfile.objects.create(
         user=user,
         **validated_data,
     )
+
+    from notifications.models import Notification
+    from notifications.services import notify_admins
+    notify_admins(Notification.NotificationType.TRAINER_ONBOARDING_SUBMITTED, related_object_id=profile.id)
 
     return profile

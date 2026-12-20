@@ -233,10 +233,17 @@ def generate_ai_plan_task(request_id):
         }
 
     except Exception as exc:
-        logger.exception(f"[Celery] AI plan generation failed for request_id={request_id}: {exc}")
+        logger.exception(
+            "[Celery] AI plan generation failed for request_id=%s",
+            request_id
+        )
 
-        # Ensure we ONLY update in-progress requests (PENDING or GENERATING) to GENERATION_FAILED.
-        # NEVER overwrite completed (GENERATED), reviewed (TRAINER_REVIEWED), or assigned (ASSIGNED) requests.
+        safe_error_message = (
+            "We couldn't generate your AI plan right now. "
+            "Please try again later."
+        )
+
+        # Update only requests that are still in progress.
         try:
             AIPlanRequest.objects.filter(
                 id=request_id,
@@ -246,20 +253,21 @@ def generate_ai_plan_task(request_id):
                 ],
             ).update(
                 status=AIPlanRequest.Status.GENERATION_FAILED,
-                error_message=str(exc),
+                error_message=safe_error_message,
             )
-        except Exception as save_err:
-            logger.error(
-                f"[Celery] Failed to update error status for request_id={request_id}: {save_err}"
+
+        except Exception:
+            logger.exception(
+                "[Celery] Failed to update error status for request_id=%s",
+                request_id
             )
 
         return {
             "success": False,
             "request_id": request_id,
-            "error": str(exc),
+            "error": safe_error_message,
             "status": AIPlanRequest.Status.GENERATION_FAILED,
         }
-
 
 def recover_abandoned_ai_plan_request(request_id, min_age_seconds=300):
     """

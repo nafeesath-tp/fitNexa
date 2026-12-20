@@ -85,6 +85,14 @@ class AdminTrainerStatusAPIView(APIView):
                 )
 
             serializer.save()
+            if new_status == TrainerProfile.ApprovalStatus.APPROVED:
+                from notifications.models import Notification
+                from notifications.services import create_notification
+                create_notification(
+                    recipient=profile.user,
+                    notification_type=Notification.NotificationType.TRAINER_APPROVED,
+                    related_object_id=profile.id,
+                )
             return Response(
                 {
                     "success": True,

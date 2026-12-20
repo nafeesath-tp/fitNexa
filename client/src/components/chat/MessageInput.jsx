@@ -1,7 +1,7 @@
 /**
  * MessageInput.jsx — Text + file input bar at the bottom of the chat.
  */
-import React, { useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Send, Paperclip, X, Loader2 } from 'lucide-react';
 import { chatApi } from '../../services/chatApi';
 import { useChatStore } from '../../stores/chatStore';
@@ -13,7 +13,20 @@ const MAX_MB = 10;
 export default function MessageInput({ conversationId, onMessageSent }) {
   const [text, setText] = useState('');
   const [file, setFile] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState(null);
   const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  const clearSelectedFile = () => {
+    setFile(null);
+    setPreviewUrl(null);
+    if (fileRef.current) fileRef.current.value = '';
+  };
   const fileRef = useRef(null);
   const typingTimeout = useRef(null);
 
@@ -43,6 +56,7 @@ export default function MessageInput({ conversationId, onMessageSent }) {
       return;
     }
     setFile(f);
+    setPreviewUrl(f.type?.startsWith('image/') ? URL.createObjectURL(f) : null);
   };
 
   const handleSend = async () => {
@@ -84,8 +98,7 @@ export default function MessageInput({ conversationId, onMessageSent }) {
         }
       }
       setText('');
-      setFile(null);
-      if (fileRef.current) fileRef.current.value = '';
+      clearSelectedFile();
       onMessageSent?.();
     } catch (err) {
       toast.error(err?.response?.data?.detail || 'Failed to send message.');
@@ -105,10 +118,14 @@ export default function MessageInput({ conversationId, onMessageSent }) {
     <div className="p-3 border-t border-white/10 bg-gray-900/80 backdrop-blur">
       {/* File preview */}
       {file && (
-        <div className="flex items-center gap-2 mb-2 px-3 py-1.5 bg-white/5 rounded-lg text-sm text-gray-300">
-          <Paperclip className="w-4 h-4 text-primary flex-shrink-0" />
+        <div className="flex items-center gap-3 mb-2 px-3 py-2 bg-white/5 rounded-lg text-sm text-gray-300">
+          {previewUrl ? (
+            <img src={previewUrl} alt={file.name} className="w-12 h-12 rounded-lg object-cover border border-white/10 shrink-0" />
+          ) : (
+            <Paperclip className="w-4 h-4 text-primary flex-shrink-0" />
+          )}
           <span className="truncate flex-1">{file.name}</span>
-          <button onClick={() => { setFile(null); if (fileRef.current) fileRef.current.value = ''; }}>
+          <button type="button" onClick={clearSelectedFile}>
             <X className="w-4 h-4 text-gray-400 hover:text-red-400" />
           </button>
         </div>

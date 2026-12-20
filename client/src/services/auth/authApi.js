@@ -28,12 +28,12 @@ export const authApi = {
     },
 
     checkAuth: async () => {
-        const response = await api.get(`/api/auth/me/?t=${Date.now()}`);
+        const response = await api.get('/api/auth/me/');
         return response.data;
     },
 
     me: async () => {
-        const response = await api.get(`/api/auth/me/?t=${Date.now()}`);
+        const response = await api.get('/api/auth/me/');
         return response.data;
     },
 

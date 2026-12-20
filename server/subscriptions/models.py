@@ -122,6 +122,12 @@ class ClientSubscription(models.Model):
         help_text="Actual amount collected at checkout (post-discount, etc.)",
     )
 
+    currency = models.CharField(
+        max_length=10,
+        default="INR",
+        help_text="Currency collected for amount_paid (e.g. USD for Stripe USD plans, INR for rupee records).",
+    )
+
     stripe_session_id = models.CharField(
         max_length=255,
         null=True,

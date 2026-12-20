@@ -7,8 +7,10 @@ import { authApi } from '../services/auth/authApi';
 import { clientApi } from '../services/client/clientApi';
 import Navbar from '../components/layout/Navbar';
 import Footer from '../components/layout/Footer';
+import NotificationBell from '../components/notifications/NotificationBell';
+import { useNotificationStore } from '../stores/notificationStore';
 import toast from 'react-hot-toast';
-
+import { deduplicateRequest } from '../utils/requestDeduplication';
 const ClientLayout = () => {
   const { user, clearAuth } = useAuthStore();
   const { profile, clearProfile, setProfile } = useClientStore();
@@ -16,7 +18,10 @@ const ClientLayout = () => {
 
   useEffect(() => {
     if (user?.role === 'CLIENT' && !profile) {
-      clientApi.getProfile()
+      deduplicateRequest(
+        'client-profile',
+        () => clientApi.getProfile()
+      )
         .then(res => {
           if (res.success && res.data) {
             setProfile(res.data);
@@ -31,6 +36,7 @@ const ClientLayout = () => {
       await authApi.logout();
       clearAuth();
       clearProfile();
+      useNotificationStore.getState().clearNotifications();
       useSubscriptionStore.getState().clearSubscriptionState();
       navigate('/login', { replace: true });
       toast.success('Logged out successfully');
@@ -44,46 +50,46 @@ const ClientLayout = () => {
   const isFreePlan = plan === 'FREE';
 
   const navLinks = [
-    { 
-      label: 'Dashboard',   
+    {
+      label: 'Dashboard',
       path: '/client/dashboard',
       locked: isFreePlan,
       lockMessage: 'Upgrade your plan and complete setup to access your Dashboard'
     },
-    ...(isFreePlan ? [{ 
-      label: 'Workouts',    
+    ...(isFreePlan ? [{
+      label: 'Workouts',
       path: '/client/videos',
     }] : []),
-    { 
-      label: 'AI Diet & Workout', 
+    {
+      label: 'AI Diet & Workout',
       path: '/client/workout',
       locked: plan !== 'PREMIUM',
       lockMessage: 'Upgrade to Premium to access AI Diet & Workout'
     },
-    { 
-      label: 'Personal Sessions', 
+    {
+      label: 'Personal Sessions',
       path: '/client/booking',
       locked: isFreePlan,
       lockMessage: 'Upgrade to book personal sessions'
     },
-    ...(plan !== 'PREMIUM' ? [{ 
-      label: 'Group Workouts', 
+    ...(plan !== 'PREMIUM' ? [{
+      label: 'Group Workouts',
       path: '/client/group-workouts',
       locked: isFreePlan,
       lockMessage: 'Upgrade your plan to access Group Workouts'
     }] : []),
-    { 
-      label: 'Messages',     
+    {
+      label: 'Messages',
       path: '/client/chat',
       locked: isFreePlan,
       lockMessage: 'Upgrade your plan to message your trainer'
     },
-    { label: 'Subscription',path: '/client/plans' },
+    { label: 'Subscription', path: '/client/plans' },
   ];
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <Navbar 
+      <Navbar
         logoText=""
         logoPath="/client/home"
         links={navLinks}
@@ -92,6 +98,7 @@ const ClientLayout = () => {
           image: profile?.profile_image,
           name: profile?.first_name || 'Client'
         }}
+        notificationSlot={<NotificationBell />}
         onLogout={handleLogout}
       />
 

@@ -8,7 +8,7 @@ import PageLoader from '../../components/ui/PageLoader';
 import { Card, CardContent } from '../../components/ui/Card';
 import toast from 'react-hot-toast';
 import { Users, DollarSign, Activity, CalendarDays, MoreHorizontal, Filter, Clock, Dumbbell, Utensils } from 'lucide-react';
-
+import { deduplicateRequest } from '../../utils/requestDeduplication';
 const Home = () => {
   const { profile, setProfile } = useTrainerStore();
   const [isFetching, setIsFetching] = useState(true);
@@ -17,29 +17,58 @@ const Home = () => {
   const [monthlyEarning, setMonthlyEarning] = useState(0);
 
   useEffect(() => {
-    const fetchProfileAndClients = async () => {
+    const fetchProfile = async () => {
+      if (useTrainerStore.getState().profile) return;
+
       try {
-        if (!profile) {
-          const response = await trainerApi.getProfile();
-          if (response.success) {
-            setProfile(response.data);
-          }
+        const response = await deduplicateRequest(
+          'trainer-profile',
+          () => trainerApi.getProfile()
+        );
+        if (response.success) {
+          setProfile(response.data);
         }
-        
-        // Fetch clients for stats
-        const clientRes = await clientManagementApi.getTrainerMyClients();
+      } catch (error) {
+        console.error('Failed to load trainer profile:', error);
+      }
+    };
+
+    fetchProfile();
+  }, [setProfile]);
+  useEffect(() => {
+    const fetchDashboardData = async () => {
+      try {
+        const [clientRes, sessionsRes, dashRes] = await Promise.all([
+          deduplicateRequest(
+            'trainer-clients',
+            () => clientManagementApi.getTrainerMyClients()
+          ),
+
+          deduplicateRequest(
+            'trainer-sessions',
+            () => schedulingApi.getTrainerSessions()
+          ),
+
+          deduplicateRequest(
+            'trainer-dashboard',
+            () => paymentsApi.getTrainerDashboard()
+          )
+        ]);
+
         if (clientRes.success) {
           setClients(clientRes.data || []);
         }
 
-        const sessionsRes = await schedulingApi.getTrainerSessions().catch(() => ({ success: false }));
         if (sessionsRes.success) {
           setSessions(sessionsRes.data || []);
         }
 
-        const dashRes = await paymentsApi.getTrainerDashboard().catch(() => ({ success: false }));
         if (dashRes.success && dashRes.data) {
-          setMonthlyEarning(dashRes.data.metrics?.monthly_earnings ?? dashRes.data.wallet?.total_earned ?? 0);
+          setMonthlyEarning(
+            dashRes.data.metrics?.monthly_earnings ??
+            dashRes.data.wallet?.total_earned ??
+            0
+          );
         }
       } catch (error) {
         console.error('Failed to load dashboard data:', error);
@@ -48,21 +77,20 @@ const Home = () => {
       }
     };
 
-    fetchProfileAndClients();
-  }, [profile, setProfile]);
-
+    fetchDashboardData();
+  }, []);
   if (isFetching) {
     return <PageLoader />;
   }
 
   const today = new Date();
-  
+
   // Calculate sessions this week
   const startOfWeek = new Date(today);
   startOfWeek.setDate(today.getDate() - today.getDay());
   const endOfWeek = new Date(startOfWeek);
   endOfWeek.setDate(startOfWeek.getDate() + 6);
-  
+
   const sessionsThisWeek = sessions.filter(s => {
     const d = new Date(s.date);
     return d >= startOfWeek && d <= endOfWeek;
@@ -143,7 +171,7 @@ const Home = () => {
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-bold text-white">Upcoming Sessions</h2>
         </div>
-        
+
         {upcomingSessions.length === 0 ? (
           <Card className="bg-[#111a15] border-primary/10 border-dashed">
             <CardContent className="p-12 flex flex-col items-center justify-center text-center">
@@ -182,7 +210,7 @@ const Home = () => {
 
       {/* Bottom Section */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        
+
         {/* Active Today */}
         <Card className="bg-[#111a15] border-none shadow-none">
           <CardContent className="p-6">
@@ -190,7 +218,7 @@ const Home = () => {
               <h2 className="text-lg font-bold text-white">Active Today</h2>
               <button className="text-gray-400 hover:text-white"><MoreHorizontal className="w-5 h-5" /></button>
             </div>
-            
+
             {activeToday.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-8 text-gray-500 text-sm">
                 <Users className="w-8 h-8 mb-2 opacity-20" />
@@ -227,7 +255,7 @@ const Home = () => {
               <h2 className="text-lg font-bold text-white">Inactive Clients</h2>
               <button className="text-gray-400 hover:text-white"><Filter className="w-4 h-4" /></button>
             </div>
-            
+
             {inactiveClients.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-8 text-gray-500 text-sm">
                 <Clock className="w-8 h-8 mb-2 opacity-20" />

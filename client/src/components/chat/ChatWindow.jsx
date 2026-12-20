@@ -125,6 +125,7 @@ export default function ChatWindow({ conversation, onBack }) {
             key={msg.id}
             message={msg}
             isMine={String(msg.sender_id) === String(user?.id)}
+            onMediaLoad={scrollToBottom}
           />
         ))}
 

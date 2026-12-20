@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { schedulingApi } from '../../services/schedulingApi';
-import { Users, Clock, Calendar, CheckCircle2, CheckSquare, UserX, AlertCircle } from 'lucide-react';
-import { cn } from '../../utils/cn';
+import { Users, Clock, Calendar, CheckSquare, UserX, AlertCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { confirmDialog } from '../../components/ui/CustomAlert';
 import { useNavigate } from 'react-router-dom';
@@ -13,14 +12,31 @@ const isSessionOver = (dateStr, endTimeStr, startTimeStr) => {
   const [year, month, day] = dateStr.split('-');
   const [hours, minutes] = (endTimeStr || startTimeStr).split(':');
   const sessionEnd = new Date(year, month - 1, day, parseInt(hours, 10), parseInt(minutes, 10));
-  return sessionEnd < now;
+  return sessionEnd <= now;
+};
+const hasSessionStarted = (dateStr, startTimeStr) => {
+  if (!dateStr || !startTimeStr) return false;
+
+  const now = new Date();
+  const [year, month, day] = dateStr.split('-');
+  const [hours, minutes] = startTimeStr.split(':');
+
+  const sessionStart = new Date(
+    year,
+    month - 1,
+    day,
+    parseInt(hours, 10),
+    parseInt(minutes, 10)
+  );
+
+  return sessionStart <= now;
 };
 
 export default function TrainerSessions() {
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
-  
+
   // Filters
   const [statusFilter, setStatusFilter] = useState('');
   const [dateFilter, setDateFilter] = useState('');
@@ -35,7 +51,7 @@ export default function TrainerSessions() {
       const filters = {};
       if (statusFilter) filters.status = statusFilter;
       if (dateFilter) filters.date = dateFilter;
-      
+
       const res = await schedulingApi.getTrainerSessions(filters);
       setSessions(res);
     } catch (error) {
@@ -109,7 +125,7 @@ export default function TrainerSessions() {
       <div className="bg-card border border-border rounded-xl p-5 flex flex-wrap items-end gap-4">
         <div>
           <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Status</label>
-          <select 
+          <select
             value={statusFilter}
             onChange={e => setStatusFilter(e.target.value)}
             className="bg-background border border-border rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none text-sm w-44"
@@ -122,11 +138,11 @@ export default function TrainerSessions() {
             <option value="CANCELLED">Cancelled</option>
           </select>
         </div>
-        
+
         <div>
           <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Date</label>
-          <input 
-            type="date" 
+          <input
+            type="date"
             value={dateFilter}
             onChange={e => setDateFilter(e.target.value)}
             className="bg-background border border-border rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none text-sm w-40"
@@ -167,13 +183,31 @@ export default function TrainerSessions() {
                 const isNoShow = session.status === 'NO_SHOW';
                 const isCancelled = session.status === 'CANCELLED';
                 const isActive = ['BOOKED', 'RESCHEDULED'].includes(session.status);
-                const timeOver = isSessionOver(session.date, session.end_time, session.start_time);
-                
+                const hasStarted = hasSessionStarted(session.date, session.start_time);
+                const timeOver = isSessionOver(
+                  session.date,
+                  session.end_time,
+                  session.start_time
+                );
+
                 return (
                   <tr key={session.id} className="border-b border-border/50 hover:bg-background/30 group">
                     <td className="px-5 py-4">
                       <div className="text-white font-bold">{new Date(session.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</div>
-                      <div className="text-xs text-gray-500 mt-1 flex items-center gap-1"><Clock className="w-3 h-3"/> {session.start_time.slice(0,5)} — {session.end_time.slice(0,5)}</div>
+                      <div className="text-xs text-gray-500 mt-1 flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        {new Date(`2000-01-01T${session.start_time}`).toLocaleTimeString('en-IN', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          hour12: true
+                        })}
+                        —
+                        {new Date(`2000-01-01T${session.end_time}`).toLocaleTimeString('en-IN', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          hour12: true
+                        })}
+                      </div>
                     </td>
                     <td className="px-5 py-4">
                       <div className="text-white font-medium">{session.client_name}</div>
@@ -216,22 +250,22 @@ export default function TrainerSessions() {
                       {isActive && (
                         <div className="flex justify-end items-center gap-2">
                           {!timeOver && (
-                            <button 
+                            <button
                               onClick={() => handleJoinVideo(session.id)}
                               className="bg-primary/10 hover:bg-primary/20 text-primary px-3 py-1.5 rounded text-xs font-bold transition-colors"
                             >
                               Join Video
                             </button>
                           )}
-                          <button 
+                          {hasStarted && (<button
                             onClick={() => handleComplete(session.id)}
                             className="bg-green-500/10 hover:bg-green-500/20 text-green-500 px-3 py-1.5 rounded text-xs font-bold transition-colors flex items-center gap-1"
                             title="Mark session as attended and completed"
                           >
                             <CheckSquare className="w-4 h-4" /> Complete
-                          </button>
+                          </button>)}
                           {timeOver && (
-                            <button 
+                            <button
                               onClick={() => handleNoShow(session.id)}
                               className="bg-red-500/10 hover:bg-red-500/20 text-red-500 border border-red-500/20 px-3 py-1.5 rounded text-xs font-bold transition-colors flex items-center gap-1"
                               title="Mark client as no-show (did not attend)"
@@ -239,15 +273,7 @@ export default function TrainerSessions() {
                               <UserX className="w-3.5 h-3.5" /> Mark No-Show
                             </button>
                           )}
-                          {timeOver && (
-                            <button 
-                              onClick={() => handleJoinVideo(session.id)}
-                              className="text-gray-400 hover:text-white px-2 py-1.5 rounded text-xs font-bold transition-colors"
-                              title="Join video session if continuing late"
-                            >
-                              Video
-                            </button>
-                          )}
+
                         </div>
                       )}
                     </td>

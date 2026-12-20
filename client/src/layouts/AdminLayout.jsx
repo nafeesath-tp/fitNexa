@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Outlet, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuthStore } from '../stores/authStore';
 import { authApi } from '../services/auth/authApi';
+import NotificationBell from '../components/notifications/NotificationBell';
+import { useNotificationStore } from '../stores/notificationStore';
 import toast from 'react-hot-toast';
 import { 
   LayoutDashboard, Users, UserCog, Briefcase, 
@@ -22,6 +24,7 @@ const AdminLayout = () => {
     try {
       await authApi.logout();
       clearAuth();
+      useNotificationStore.getState().clearNotifications();
       navigate('/admin-login', { replace: true });
       toast.success('Logged out successfully');
     } catch (error) {
@@ -127,7 +130,8 @@ const AdminLayout = () => {
             <h2 className="text-white font-semibold text-base lg:text-lg">Admin Control Center</h2>
           </div>
           
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3 sm:gap-4">
+             <NotificationBell />
              <div className="w-9 h-9 rounded-full bg-[#18342a] border border-[#1a3a2e] flex items-center justify-center text-[#10b981] font-bold text-sm shadow-sm">
                 A
              </div>

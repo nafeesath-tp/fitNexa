@@ -194,6 +194,8 @@ class MessageListCreateView(views.APIView):
 
         # Touch conversation updated_at
         conv.save(update_fields=['updated_at'])
+        from notifications.services import notify_chat_message
+        notify_chat_message(conv, request.user, message_id=msg.id)
 
         # Broadcast to active WebSocket clients in real-time
         try:
@@ -207,7 +209,7 @@ class MessageListCreateView(views.APIView):
                         'sender_id': request.user.id,
                         'content': msg.content,
                         'created_at': msg.created_at.isoformat(),
-                        'file_url': msg.file.url if msg.file else None,
+                        'file_url': request.build_absolute_uri(msg.file.url) if msg.file else None,
                         'file_name': msg.file_name or '',
                     }
                 )

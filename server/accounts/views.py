@@ -93,10 +93,17 @@ class VerifyOTPAPIView(APIView):
                     status=status.HTTP_200_OK,
                 )
             except ValidationError as e:
+                otp_error = e.detail.get("otp")
+
+                if isinstance(otp_error, list):
+                    otp_error = otp_error[0]
+
+                message = str(otp_error) if otp_error else "OTP verification failed."
+
                 return Response(
                     {
                         "success": False,
-                        "message": "OTP verification failed.",
+                        "message": message,
                         "errors": e.detail,
                     },
                     status=status.HTTP_400_BAD_REQUEST,
@@ -672,6 +679,13 @@ class GoogleSignupAPIView(APIView):
                     last_name=last_name,
                     phone="",
                 )
+
+            from notifications.models import Notification
+            from notifications.services import notify_admins
+            if role == User.Role.CLIENT:
+                notify_admins(Notification.NotificationType.NEW_CLIENT_REGISTERED, related_object_id=user.id)
+            elif role == User.Role.TRAINER:
+                notify_admins(Notification.NotificationType.NEW_TRAINER_REGISTERED, related_object_id=user.id)
 
             # TRAINER: no TrainerProfile is created here.
             # The trainer will be directed to /trainer/onboarding where

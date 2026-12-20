@@ -204,6 +204,7 @@ class ClientCreateStripeSessionAPIView(APIView):
                 plan_id       = serializer.validated_data["plan_id"],
                 billing_cycle = serializer.validated_data["billing_cycle"],
                 auto_renew    = serializer.validated_data["auto_renew"],
+                currency      = "USD",
             )
 
             # If FREE plan, it's already active
@@ -255,6 +256,7 @@ class ClientCreateStripeSessionAPIView(APIView):
             record_payment_transaction(
                 subscription=subscription,
                 amount=subscription.amount_paid,
+                currency="USD",
                 transaction_type=PaymentTransaction.TransactionType.SUBSCRIPTION_PURCHASE,
                 status=PaymentTransaction.Status.PENDING,
                 payment_gateway="STRIPE",
@@ -335,18 +337,24 @@ class ClientCurrentSubscriptionAPIView(APIView):
 
     def get(self, request):
         subscription = services.get_current_subscription(request.user)
+
         if not subscription:
             return Response(
-                {"success": False, "message": "No active subscription found."},
-                status=status.HTTP_404_NOT_FOUND,
+                {
+                    "success": True,
+                    "message": "No active subscription found.",
+                    "data": None
+                },
+                status=status.HTTP_200_OK
             )
+
         return Response(
             {
                 "success": True,
                 "message": "Current subscription retrieved.",
-                "data": ClientSubscriptionSerializer(subscription).data,
+                "data": ClientSubscriptionSerializer(subscription).data
             },
-            status=status.HTTP_200_OK,
+            status=status.HTTP_200_OK
         )
 
 

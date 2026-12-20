@@ -42,6 +42,14 @@ def join_group_session(client, session_id):
             }
         )
 
+        from notifications.models import Notification
+        from notifications.services import create_notification
+        create_notification(
+            recipient=session.group_workout.trainer,
+            notification_type=Notification.NotificationType.GROUP_WORKOUT_JOINED,
+            related_object_id=session.id,
+        )
+
         return participant
 
 

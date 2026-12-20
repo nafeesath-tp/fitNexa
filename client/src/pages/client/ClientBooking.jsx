@@ -8,30 +8,10 @@ import { useNavigate } from 'react-router-dom';
 import { videoSessionsApi } from '../../services/videoSessionsApi';
 import { useClientStore } from '../../stores/clientStore';
 import { clientApi } from '../../services/client/clientApi';
-
-const formatTime12Hour = (time24) => {
-  const [h, m] = time24.split(':');
-  let hours = parseInt(h, 10);
-  const ampm = hours >= 12 ? 'PM' : 'AM';
-  hours = hours % 12 || 12;
-  return `${hours.toString().padStart(2, '0')}:${m} ${ampm}`;
-};
-
-const isSlotInPast = (slotDateStr, slotTimeStr) => {
-  const now = new Date();
-  const [year, month, day] = slotDateStr.split('-');
-  const [hours, minutes] = slotTimeStr.split(':');
-  const slotDate = new Date(year, month - 1, day, parseInt(hours, 10), parseInt(minutes, 10));
-  return slotDate < now;
-};
+import { formatTime12Hour, getLocalDateString, isSlotPast } from '../../utils/slotTime';
 
 const isSessionPast = (dateStr, endTimeStr, startTimeStr) => {
-  if (!dateStr) return false;
-  const now = new Date();
-  const [year, month, day] = dateStr.split('-');
-  const [hours, minutes] = (endTimeStr || startTimeStr).split(':');
-  const sessionEnd = new Date(year, month - 1, day, parseInt(hours, 10), parseInt(minutes, 10));
-  return sessionEnd < now;
+  return isSlotPast(dateStr, endTimeStr, startTimeStr);
 };
 
 export default function ClientBooking() {
@@ -45,11 +25,12 @@ export default function ClientBooking() {
   const [selectedTrainer, setSelectedTrainer] = useState('');
   const [slots, setSlots] = useState([]);
   const [slotFilters, setSlotFilters] = useState({
-    start_date: new Date().toISOString().split('T')[0],
-    end_date: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0] // +14 days
+    start_date: getLocalDateString(0),
+    end_date: getLocalDateString(14) // +14 days
   });
   const [bookingNotes, setBookingNotes] = useState('');
   const [selectedSlot, setSelectedSlot] = useState(null);
+  const [, setTimeTick] = useState(0);
 
   // Sessions State
   const [mySessions, setMySessions] = useState([]);
@@ -57,14 +38,21 @@ export default function ClientBooking() {
 
   useEffect(() => {
     fetchInitialData();
+    const timer = setInterval(() => setTimeTick(t => t + 1), 30000);
+    return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (activeTab === 'book') {
+      fetchMySessions({ silent: true });
+    } else if (activeTab === 'sessions') {
+      fetchMySessions();
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     if (activeTab === 'book' && selectedTrainer) {
       fetchSlots();
-    }
-    if (activeTab === 'sessions') {
-      fetchMySessions();
     }
   }, [activeTab, selectedTrainer, slotFilters]);
 
@@ -98,12 +86,12 @@ export default function ClientBooking() {
     }
   };
 
-  const fetchMySessions = async () => {
+  const fetchMySessions = async ({ silent = false } = {}) => {
     try {
       const res = await schedulingApi.getClientSessions();
       setMySessions(res);
     } catch (error) {
-      toast.error('Failed to load your sessions');
+      if (!silent) toast.error('Failed to load your sessions');
     }
   };
 
@@ -121,6 +109,7 @@ export default function ClientBooking() {
         setSelectedSlot(null);
         setBookingNotes('');
         fetchSlots(); // Refresh
+        fetchMySessions({ silent: true });
         await refreshProfile();
       }
     } catch (error) {
@@ -177,6 +166,17 @@ export default function ClientBooking() {
   const slotsByDate = slots.reduce((acc, slot) => {
     if (!acc[slot.date]) acc[slot.date] = [];
     acc[slot.date].push(slot);
+    return acc;
+  }, {});
+
+  const activeSessionByDate = mySessions.reduce((acc, session) => {
+    if (
+      ['BOOKED', 'RESCHEDULED', 'COMPLETED'].includes(session.status) &&
+      session.id !== rescheduleSession?.id &&
+      !acc[session.date]
+    ) {
+      acc[session.date] = session;
+    }
     return acc;
   }, {});
 
@@ -284,21 +284,45 @@ export default function ClientBooking() {
                     <p className="text-gray-400 font-medium">No available slots found for this date range.</p>
                   </div>
                 ) : (
-                  Object.keys(slotsByDate).sort().map(dateStr => (
+                  Object.keys(slotsByDate).sort().map(dateStr => {
+                    const existingSessionForDate = activeSessionByDate[dateStr];
+                    const isDayLocked = Boolean(existingSessionForDate);
+                    return (
                     <div key={dateStr} className="bg-card border border-border rounded-xl p-5">
-                      <h3 className="text-white font-bold mb-4">{new Date(dateStr).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</h3>
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <h3 className="text-white font-bold">{new Date(`${dateStr}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</h3>
+                        {isDayLocked && (
+                          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300">
+                            {existingSessionForDate.status === 'COMPLETED'
+                              ? 'Session completed on this date (max 1/day)'
+                              : 'Already booked on this date (max 1/day)'}
+                          </span>
+                        )}
+                      </div>
                       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3">
                         {slotsByDate[dateStr].map(slot => {
-                          const isPast = isSlotInPast(slot.date, slot.start_time);
+                          const isPast = isSlotPast(slot.date, slot.end_time, slot.start_time);
+                          const isDisabled = isPast || isDayLocked;
                           return (
                           <button
                             key={slot.id}
                             onClick={() => setSelectedSlot(slot)}
-                            disabled={isPast}
-                            title={isPast ? "This slot time has passed" : "Click to select slot"}
+                            disabled={isDisabled}
+                            title={
+                              isPast
+                                ? "This slot time has passed"
+                                : isDayLocked
+                                  ? "You already have a booked or completed session on this date (max 1 per day)"
+                                  : `Book ${formatTime12Hour(slot.start_time)} – ${formatTime12Hour(slot.end_time)}`
+                            }
                             className={cn("px-3 py-2 rounded-lg border text-sm font-medium transition-all text-center",
-                              isPast ? "opacity-30 cursor-not-allowed bg-card border-border text-gray-500 line-through" :
-                              selectedSlot?.id === slot.id ? "bg-primary text-background border-primary font-bold shadow-lg shadow-primary/20" : "bg-background border-border text-gray-300 hover:border-primary/50 hover:bg-primary/5"
+                              isPast
+                                ? "opacity-30 cursor-not-allowed bg-card border-border text-gray-500 line-through"
+                                : isDayLocked
+                                  ? "opacity-40 cursor-not-allowed bg-card border-border text-gray-500"
+                                  : selectedSlot?.id === slot.id
+                                    ? "bg-primary text-background border-primary font-bold shadow-lg shadow-primary/20"
+                                    : "bg-background border-border text-gray-300 hover:border-primary/50 hover:bg-primary/5"
                             )}
                           >
                             {formatTime12Hour(slot.start_time)}
@@ -306,7 +330,7 @@ export default function ClientBooking() {
                         )})}
                       </div>
                     </div>
-                  ))
+                  );})
                 )}
               </div>
             </div>
@@ -319,7 +343,7 @@ export default function ClientBooking() {
                 <div className="text-white">
                   <span className="text-gray-400 text-sm">Selected Slot: </span>
                   <strong className="text-lg">
-                    {new Date(selectedSlot.date).toLocaleDateString()} at {formatTime12Hour(selectedSlot.start_time)}
+                    {new Date(`${selectedSlot.date}T00:00:00`).toLocaleDateString()} at {formatTime12Hour(selectedSlot.start_time)}
                   </strong>
                 </div>
                 
@@ -365,7 +389,7 @@ export default function ClientBooking() {
                       <span className="text-xs text-gray-400">ID: #{session.id}</span>
                     </div>
 
-                    <h3 className="text-white font-bold text-lg">{new Date(session.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} at {session.start_time.slice(0,5)}</h3>
+                    <h3 className="text-white font-bold text-lg">{new Date(`${session.date}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} at {session.start_time.slice(0,5)}</h3>
                     <p className="text-gray-400 text-sm mt-1 flex items-center gap-2"><User className="w-3 h-3"/> {session.trainer_name}</p>
 
                     <div className="mt-5 flex flex-wrap sm:flex-nowrap gap-2">
@@ -404,7 +428,7 @@ export default function ClientBooking() {
                     {pastSessions.map(session => (
                       <tr key={session.id} className="border-b border-border/50 hover:bg-background/30">
                         <td className="px-5 py-3 font-medium text-gray-300">
-                          {new Date(session.date).toLocaleDateString()} · {session.start_time.slice(0,5)}
+                          {new Date(`${session.date}T00:00:00`).toLocaleDateString()} · {session.start_time.slice(0,5)}
                         </td>
                         <td className="px-5 py-3">{session.trainer_name}</td>
                         <td className="px-5 py-3">

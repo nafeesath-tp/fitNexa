@@ -5,6 +5,7 @@ import { Dumbbell, CheckCircle2, Circle, ChevronDown, ChevronRight, TrendingUp, 
 import { workoutApi } from "../../services/workoutApi";
 import { useWorkoutStore } from "../../stores/workoutStore";
 import Button from "../../components/ui/Button";
+import { deduplicateRequest } from '../../utils/requestDeduplication';
 
 const DIFF_COLOR = {
   BEGINNER: "text-green-400 bg-green-500/10 border-green-500/30",
@@ -27,7 +28,10 @@ export default function MyWorkout() {
   const fetchWorkout = async () => {
     try {
       setIsLoading(true);
-      const res = await workoutApi.getClientCurrentWorkout();
+      const res = await deduplicateRequest(
+        "client-current-workout",
+        () => workoutApi.getClientCurrentWorkout()
+      );
       setCurrentWorkout(res.data || null);
       // Auto-open first week
       if (res.data?.plan?.weeks?.[0]) {
@@ -39,6 +43,40 @@ export default function MyWorkout() {
       setIsLoading(false);
     }
   };
+  // Silent background refresh
+  useEffect(() => {
+    const interval = setInterval(async () => {
+      try {
+        const res = await deduplicateRequest(
+          "client-current-workout",
+          () => workoutApi.getClientCurrentWorkout()
+        );
+        const updatedWorkout = res.data || null;
+
+        if (!updatedWorkout) return;
+
+        // Update only when a new assignment or plan is received
+        const isNewAssignment =
+          currentWorkout?.id !== updatedWorkout.id ||
+          currentWorkout?.plan?.id !== updatedWorkout.plan?.id;
+
+        if (isNewAssignment) {
+          setCurrentWorkout(updatedWorkout);
+
+          // Open the first week of the newly assigned plan
+          if (updatedWorkout.plan?.weeks?.[0]) {
+            setOpenWeeks({
+              [updatedWorkout.plan.weeks[0].id]: true,
+            });
+          }
+        }
+      } catch (error) {
+        console.error("Background workout refresh failed:", error);
+      }
+    }, 15000);
+
+    return () => clearInterval(interval);
+  }, [currentWorkout, setCurrentWorkout]);
 
   const handleCompleteDay = async (dayId, dayTitle) => {
     try {
@@ -156,11 +194,10 @@ export default function MyWorkout() {
                   return (
                     <div
                       key={day.id}
-                      className={`rounded-xl border overflow-hidden transition-all ${
-                        isCompleted
-                          ? "border-emerald-500/30 bg-emerald-500/5"
-                          : "border-[#1e4633] bg-[#0f241a]"
-                      }`}
+                      className={`rounded-xl border overflow-hidden transition-all ${isCompleted
+                        ? "border-emerald-500/30 bg-emerald-500/5"
+                        : "border-[#1e4633] bg-[#0f241a]"
+                        }`}
                     >
                       <div className="flex items-center justify-between p-3">
                         <div className="flex items-center gap-2">

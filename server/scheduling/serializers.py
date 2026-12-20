@@ -36,15 +36,35 @@ class BlockedDateSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at']
 
 
+ACTIVE_OR_COMPLETED_SESSION_STATUSES = {
+    PersonalTrainingSession.Status.BOOKED,
+    PersonalTrainingSession.Status.RESCHEDULED,
+    PersonalTrainingSession.Status.COMPLETED,
+}
+
+
 class TrainerSlotSerializer(serializers.ModelSerializer):
+    session_status = serializers.SerializerMethodField()
+
     class Meta:
         model = TrainerSlot
-        fields = ['id', 'date', 'start_time', 'end_time', 'status', 'created_at']
-        read_only_fields = ['id', 'created_at']
+        fields = ['id', 'date', 'start_time', 'end_time', 'status', 'session_status', 'created_at']
+        read_only_fields = ['id', 'session_status', 'created_at']
         extra_kwargs = {
             'end_time': {'required': False},
             'status': {'required': False},
         }
+
+    def get_session_status(self, obj):
+        if obj.status != TrainerSlot.Status.BOOKED:
+            return None
+        sessions = [
+            s for s in obj.sessions.all()
+            if s.status in ACTIVE_OR_COMPLETED_SESSION_STATUSES
+        ]
+        if not sessions:
+            return None
+        return max(sessions, key=lambda s: s.id).status
 
     def validate(self, data):
         start_time = data.get('start_time')

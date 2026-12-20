@@ -1,9 +1,9 @@
 from rest_framework import generics, views, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, IsAdminUser
-from django.db.models import Sum, Count, Avg, F
-from django.utils import timezone
-import datetime
+from django.db.models import Sum, Avg
+
+
 
 from .models import VideoSession
 from .serializers import (
@@ -14,7 +14,7 @@ from .serializers import (
 from .services import join_video_session, start_video_session, end_video_session, get_or_create_video_session
 from scheduling.models import PersonalTrainingSession
 from group_workouts.models import GroupWorkoutSession
-from accounts.permissions import IsAdmin
+
 
 class VideoSessionInitView(views.APIView):
     permission_classes = [IsAuthenticated]
@@ -84,8 +84,33 @@ class VideoSessionEndView(views.APIView):
 
 class VideoSessionDetailView(generics.RetrieveAPIView):
     permission_classes = [IsAuthenticated]
-    queryset = VideoSession.objects.all()
     serializer_class = VideoSessionSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+
+        personal_sessions = VideoSession.objects.filter(
+            personal_session__client=user
+        ) | VideoSession.objects.filter(
+            personal_session__trainer=user
+        )
+
+        group_sessions = VideoSession.objects.filter(
+            group_session__group_workout__trainer=user
+        )
+
+        from group_workouts.models import GroupWorkoutParticipant
+
+        joined_group_ids = GroupWorkoutParticipant.objects.filter(
+            client=user,
+            status="JOINED"
+        ).values_list("session_id", flat=True)
+
+        group_sessions |= VideoSession.objects.filter(
+            group_session_id__in=joined_group_ids
+        )
+
+        return (personal_sessions | group_sessions).distinct()
 
 # ── Admin Analytics Views ────────────────────────────────────────────
 

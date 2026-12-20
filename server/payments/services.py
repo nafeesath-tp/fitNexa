@@ -25,6 +25,7 @@ from .constants import (
     get_commission_rates,
     calculate_session_commission,
     get_session_gross_value_from_subscription,
+    MINIMUM_PAYOUT_AMOUNT_INR,
     MONTHLY_PACKAGE_DAYS,
     YEARLY_PACKAGE_DAYS,
     DAYS_PER_CREDIT_PERIOD,
@@ -37,6 +38,21 @@ logger = logging.getLogger(__name__)
 
 
 # ── Payment Transaction Services ─────────────────────────────────────────────
+
+def _resolve_transaction_currency(
+    subscription: ClientSubscription,
+    currency: str = None,
+    payment_gateway: str = "STRIPE",
+    raw_response: dict = None,
+) -> str:
+    """Resolve collected transaction currency consistently (explicit -> webhook -> subscription -> gateway default)."""
+    return (
+        currency
+        or (raw_response or {}).get("currency")
+        or getattr(subscription, "currency", None)
+        or ("USD" if payment_gateway == "STRIPE" else "INR")
+    ).upper()
+
 
 def record_payment_transaction(
     subscription: ClientSubscription,
@@ -58,12 +74,12 @@ def record_payment_transaction(
         if not idempotency_key and stripe_session_id:
             idempotency_key = f"PAYMENT_TX_{payment_gateway}_{stripe_session_id}"
 
-        # Determine currency: explicit parameter -> raw_response -> USD for Stripe / INR default
-        tx_currency = (
-            currency
-            or (raw_response or {}).get("currency")
-            or ("USD" if payment_gateway == "STRIPE" else "INR")
-        ).upper()
+        tx_currency = _resolve_transaction_currency(
+            subscription=subscription,
+            currency=currency,
+            payment_gateway=payment_gateway,
+            raw_response=raw_response,
+        )
 
         defaults = {
             "client": subscription.client,
@@ -79,13 +95,25 @@ def record_payment_transaction(
         }
 
         if idempotency_key:
-            tx, created = PaymentTransaction.objects.update_or_create(
+            existing = PaymentTransaction.objects.filter(idempotency_key=idempotency_key).first()
+            was_success = bool(existing and existing.status == PaymentTransaction.Status.SUCCESS)
+            tx, _ = PaymentTransaction.objects.update_or_create(
                 idempotency_key=idempotency_key,
                 defaults=defaults,
             )
-            return tx
+        else:
+            was_success = False
+            tx = PaymentTransaction.objects.create(**defaults)
 
-        return PaymentTransaction.objects.create(**defaults)
+        if tx.status == PaymentTransaction.Status.SUCCESS and not was_success:
+            from notifications.models import Notification
+            from notifications.services import notify_admins
+            notify_admins(
+                Notification.NotificationType.PAYMENT_RECEIVED,
+                related_object_id=tx.id,
+            )
+
+        return tx
 
 
 def handle_failed_payment_transaction(
@@ -111,7 +139,7 @@ def handle_failed_payment_transaction(
             "subscription": subscription,
             "transaction_type": PaymentTransaction.TransactionType.SUBSCRIPTION_PURCHASE,
             "amount": Decimal(str(subscription.amount_paid)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
-            "currency": "INR",
+            "currency": _resolve_transaction_currency(subscription, payment_gateway=payment_gateway, raw_response=raw_response),
             "status": PaymentTransaction.Status.FAILED,
             "payment_gateway": payment_gateway,
             "stripe_session_id": stripe_session_id or subscription.stripe_session_id or "",
@@ -157,7 +185,7 @@ def handle_refunded_payment_transaction(
             "subscription": subscription,
             "transaction_type": PaymentTransaction.TransactionType.REFUND,
             "amount": Decimal(str(refund_amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
-            "currency": "INR",
+            "currency": _resolve_transaction_currency(subscription, payment_gateway=payment_gateway, raw_response=raw_response),
             "status": PaymentTransaction.Status.REFUNDED,
             "payment_gateway": payment_gateway,
             "stripe_session_id": subscription.stripe_session_id or "",
@@ -1113,8 +1141,8 @@ def request_trainer_payout(trainer: User, amount: Decimal) -> TrainerPayout:
     """
     with transaction.atomic():
         amount = Decimal(str(amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        if amount < Decimal("1.00"):
-            raise ValueError("Minimum payout request amount is ₹1.00.")
+        if amount < MINIMUM_PAYOUT_AMOUNT_INR:
+            raise ValueError(f"Minimum payout request amount is ₹{MINIMUM_PAYOUT_AMOUNT_INR}.")
 
         wallet = TrainerWallet.objects.select_for_update().get(trainer=trainer)
 
@@ -1143,6 +1171,13 @@ def request_trainer_payout(trainer: User, amount: Decimal) -> TrainerPayout:
             reference_id=f"PAYOUT_REQ_{payout.id}",
             description=f"Reserved ₹{amount} for payout request #{payout.id}",
             idempotency_key=f"WT_PAYOUT_RESERVE_{payout.id}",
+        )
+
+        from notifications.models import Notification
+        from notifications.services import notify_admins
+        notify_admins(
+            Notification.NotificationType.TRAINER_PAYOUT_REQUESTED,
+            related_object_id=payout.id,
         )
         return payout
 

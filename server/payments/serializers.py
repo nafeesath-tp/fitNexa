@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from decimal import Decimal
 from accounts.models import User
+from .constants import MINIMUM_PAYOUT_AMOUNT_INR
 from .models import (
     PaymentTransaction,
     SubscriptionCreditLedger,
@@ -163,7 +164,7 @@ class TrainerPayoutSerializer(serializers.ModelSerializer):
 
 
 class PayoutRequestCreateSerializer(serializers.Serializer):
-    amount = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("1.00"))
+    amount = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=MINIMUM_PAYOUT_AMOUNT_INR)
 
 
 class PayoutConfirmSerializer(serializers.Serializer):

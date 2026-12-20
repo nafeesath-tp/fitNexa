@@ -234,7 +234,7 @@ const AdminFinance = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-[#112a21] border border-[#1a3a2e] px-4 py-2.5 rounded-xl text-xs text-gray-300">
         <div className="flex items-center gap-2">
           <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-400 font-bold text-[11px] border border-emerald-500/30">INR NORMALIZED</span>
-          <span>All platform revenue figures are normalized to Indian Rupees (₹). Foreign Stripe payments are converted at <strong>1 USD = ₹84.00 INR</strong>.</span>
+          <span>All platform revenue figures are normalized to Indian Rupees (₹). Foreign Stripe payments are converted at <strong>1 USD = ₹{parseFloat(revenue.usd_to_inr_exchange_rate || 84).toFixed(2)} INR</strong>.</span>
         </div>
       </div>
 
@@ -588,7 +588,7 @@ const AdminFinance = () => {
                         <div>
                           <div>${parseFloat(tx.amount).toFixed(2)}</div>
                           <div className="text-[10px] text-emerald-400 font-normal mt-0.5">
-                            ≈ ₹{parseFloat(tx.converted_amount_inr || (parseFloat(tx.amount) * 84)).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                            ≈ ₹{parseFloat(tx.converted_amount_inr || (parseFloat(tx.amount) * parseFloat(revenue.usd_to_inr_exchange_rate || 84))).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                           </div>
                         </div>
                       ) : (

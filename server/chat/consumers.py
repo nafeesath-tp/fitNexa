@@ -159,6 +159,8 @@ class ChatConsumer(AsyncWebsocketConsumer):
         )
         # Touch conversation updated_at so it sorts to top
         conversation.save(update_fields=['updated_at'])
+        from notifications.services import notify_chat_message
+        notify_chat_message(conversation, self.user, message_id=msg.id)
         return msg
 
     @database_sync_to_async

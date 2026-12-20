@@ -15,13 +15,12 @@ def signup_user(validated_data):
     Create a new user, generate OTP, and send verification email.
     Returns the created user.
     """
-    data = validated_data.copy()
-    data.pop("confirm_password", None)
-    password = data.pop("password")
+    validated_data.pop("confirm_password", None)
+    password = validated_data.pop("password")
 
     user = User.objects.create_user(
         password=password,
-        **data,
+        **validated_data,
     )
 
     otp = generate_otp()
@@ -58,17 +57,23 @@ def verify_otp(validated_data):
     otp_record = (
         EmailOTP.objects.filter(
             user=user,
-            otp=otp,
+            
             purpose=EmailOTP.Purpose.SIGNUP,
             is_used=False,
-            expires_at__gt=timezone.now(),
+            
         )
         .order_by("-created_at")
         .first()
     )
 
     if not otp_record:
-        raise serializers.ValidationError({"otp": "Invalid or expired OTP."})
+        raise serializers.ValidationError({"otp": "Invalid OTP."})
+    if otp_record.otp!=otp:
+        raise serializers.ValidationError({"otp":"Invalid OTP"})
+    if otp_record.expires_at <= timezone.now():
+        raise serializers.ValidationError(
+            {"otp": "OTP has expired. Please request a new OTP."}
+        )
 
     # Mark OTP as used and activate user
     otp_record.is_used = True
@@ -76,6 +81,13 @@ def verify_otp(validated_data):
 
     user.is_verified = True
     user.save(update_fields=["is_verified"])
+
+    from notifications.models import Notification
+    from notifications.services import notify_admins
+    if user.role == User.Role.CLIENT:
+        notify_admins(Notification.NotificationType.NEW_CLIENT_REGISTERED, related_object_id=user.id)
+    elif user.role == User.Role.TRAINER:
+        notify_admins(Notification.NotificationType.NEW_TRAINER_REGISTERED, related_object_id=user.id)
 
     return user
 

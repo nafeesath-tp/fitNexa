@@ -18,6 +18,7 @@ import {
   CheckCircle2,
   Filter,
 } from "lucide-react";
+import { deduplicateRequest } from "../../utils/requestDeduplication";
 
 export default function ClientVideos() {
   const navigate = useNavigate();
@@ -30,32 +31,50 @@ export default function ClientVideos() {
   const [search, setSearch] = useState("");
   const [filterSpec, setFilterSpec] = useState("all");
   const [filterDiff, setFilterDiff] = useState("ALL");
-
   useEffect(() => {
-    fetchData();
-  }, [filterSpec, filterDiff]);
+    const fetchSpecializations = async () => {
+      try {
+        const res = await deduplicateRequest(
+          "client-specializations",
+          () => api.get("/api/public/specializations/")
+        );
+        if (res.data?.data) {
+          setSpecializations(res.data.data);
+        }
+      } catch (error) {
+        console.error("Failed to load specializations:", error);
+      }
+    };
+
+    fetchSpecializations();
+  }, []);
 
   const fetchData = async () => {
     setLoading(true);
+
     try {
-      const [vRes, sRes] = await Promise.all([
-        contentApi.getClientVideos({
+      const requestKey = `client-videos-${filterSpec}-${filterDiff}-${search}`;
+
+      const vRes = await deduplicateRequest(
+        requestKey,
+        () => contentApi.getClientVideos({
           specialization: filterSpec,
           difficulty: filterDiff,
           search,
-        }),
-        api.get("/api/public/specializations/").catch(() => ({ data: { data: [] } })),
-      ]);
-
-      if (vRes.success) setVideos(vRes.data);
-      if (sRes.data?.data) setSpecializations(sRes.data.data);
-    } catch {
+        })
+      );
+      if (vRes.success) {
+        setVideos(vRes.data);
+      }
+    } catch (error) {
       toast.error("Failed to load workout videos.");
     } finally {
       setLoading(false);
     }
   };
-
+  useEffect(() => {
+    fetchData();
+  }, [filterSpec, filterDiff]);
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     fetchData();
@@ -120,11 +139,10 @@ export default function ClientVideos() {
           <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
             <button
               onClick={() => setFilterSpec("all")}
-              className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
-                filterSpec === "all"
-                  ? "bg-primary text-black shadow-lg shadow-primary/20"
-                  : "bg-surface text-gray-300 hover:bg-white/5 border border-border/20"
-              }`}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${filterSpec === "all"
+                ? "bg-primary text-black shadow-lg shadow-primary/20"
+                : "bg-surface text-gray-300 hover:bg-white/5 border border-border/20"
+                }`}
             >
               All Specializations
             </button>
@@ -132,11 +150,10 @@ export default function ClientVideos() {
               <button
                 key={s.id}
                 onClick={() => setFilterSpec(String(s.id))}
-                className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
-                  filterSpec === String(s.id)
-                    ? "bg-primary text-black shadow-lg shadow-primary/20"
-                    : "bg-surface text-gray-300 hover:bg-white/5 border border-border/20"
-                }`}
+                className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${filterSpec === String(s.id)
+                  ? "bg-primary text-black shadow-lg shadow-primary/20"
+                  : "bg-surface text-gray-300 hover:bg-white/5 border border-border/20"
+                  }`}
               >
                 {s.name}
               </button>
@@ -155,11 +172,10 @@ export default function ClientVideos() {
                 <button
                   key={lvl}
                   onClick={() => setFilterDiff(lvl)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-all ${
-                    filterDiff === lvl
-                      ? "bg-white text-black font-bold"
-                      : "bg-surface text-muted hover:text-white border border-border/20"
-                  }`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-all ${filterDiff === lvl
+                    ? "bg-white text-black font-bold"
+                    : "bg-surface text-muted hover:text-white border border-border/20"
+                    }`}
                 >
                   {lvl === "ALL" ? "All Levels" : lvl.toLowerCase()}
                 </button>
@@ -305,11 +321,10 @@ export default function ClientVideos() {
             </div>
 
             {/* Video Player Container */}
-            <div className={`relative bg-black w-full flex-shrink-0 ${
-              activeVideo.video_url?.includes('/shorts/') 
-                ? 'max-w-[400px] mx-auto aspect-[9/16]' 
-                : 'aspect-video'
-            }`}>
+            <div className={`relative bg-black w-full flex-shrink-0 ${activeVideo.video_url?.includes('/shorts/')
+              ? 'max-w-[400px] mx-auto aspect-[9/16]'
+              : 'aspect-video'
+              }`}>
               {activeVideo.video_type === "YOUTUBE" ? (
                 <iframe
                   src={getEmbedUrl(activeVideo.video_url)}

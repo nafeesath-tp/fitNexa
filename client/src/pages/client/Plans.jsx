@@ -4,7 +4,7 @@ import { subscriptionApi } from '../../services/subscriptionApi';
 import { useSubscriptionStore } from '../../stores/subscriptionStore';
 import toast from 'react-hot-toast';
 import { Check, Crown, Users, Zap, Loader2 } from 'lucide-react';
-
+import { deduplicateRequest } from '../../utils/requestDeduplication';
 const PLAN_META = {
   GROUP: {
     icon: Users,
@@ -39,20 +39,33 @@ export default function ClientPlans() {
 
   const fetchData = async () => {
     setLoading(true);
+
     try {
       const [plansRes, currentRes] = await Promise.all([
-        subscriptionApi.getPlans(),
-        subscriptionApi.getCurrent().catch(() => ({ success: false })),
+        deduplicateRequest(
+          'subscription-plans',
+          () => subscriptionApi.getPlans()
+        ),
+        deduplicateRequest(
+          'current-subscription',
+          () => subscriptionApi.getCurrent()
+        ).catch(() => ({ success: false }))
       ]);
-      if (plansRes.success) setPlans(plansRes.data);
-      setCurrentSubscription(currentRes.success ? currentRes.data : null);
-    } catch {
+
+      if (plansRes.success) {
+        setPlans(plansRes.data);
+      }
+
+      setCurrentSubscription(
+        currentRes.success ? currentRes.data : null
+      );
+
+    } catch (error) {
       toast.error('Failed to load plans.');
     } finally {
       setLoading(false);
     }
   };
-
   const handlePurchase = async (plan) => {
     setPurchasing(plan.id);
     try {
@@ -145,8 +158,8 @@ export default function ClientPlans() {
           <button
             onClick={() => setBilling('MONTHLY')}
             className={`px-5 py-2 rounded-full text-sm font-medium transition-all ${billing === 'MONTHLY'
-                ? 'bg-primary text-black'
-                : 'text-muted hover:text-gray-200'
+              ? 'bg-primary text-black'
+              : 'text-muted hover:text-gray-200'
               }`}
           >
             Monthly
@@ -154,8 +167,8 @@ export default function ClientPlans() {
           <button
             onClick={() => setBilling('YEARLY')}
             className={`px-3 sm:px-5 py-2 rounded-full text-xs sm:text-sm font-medium transition-all ${billing === 'YEARLY'
-                ? 'bg-primary text-black'
-                : 'text-muted hover:text-gray-200'
+              ? 'bg-primary text-black'
+              : 'text-muted hover:text-gray-200'
               }`}
           >
             Yearly
@@ -170,7 +183,7 @@ export default function ClientPlans() {
       </div>
 
       {/* Plan Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start max-w-4xl mx-auto">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch max-w-4xl mx-auto">
         {plans.filter(p => p.name !== 'FREE').map((plan) => {
           const meta = PLAN_META[plan.name] || PLAN_META.FREE;
           const Icon = meta.icon;
@@ -184,9 +197,9 @@ export default function ClientPlans() {
           return (
             <div
               key={plan.id}
-              className={`relative rounded-2xl border bg-gradient-to-b ${meta.gradient} ${meta.border} p-5 sm:p-6 flex flex-col gap-5 transition-all duration-200 ${plan.name === 'PREMIUM'
-                  ? 'shadow-xl shadow-yellow-500/10 ring-1 ring-yellow-500/20 md:scale-105'
-                  : ''
+              className={`relative h-full rounded-2xl border bg-gradient-to-b ${meta.gradient} ${meta.border} p-5 sm:p-6 flex flex-col gap-5 transition-all duration-200 ${plan.name === 'PREMIUM'
+                ? 'shadow-xl shadow-yellow-500/10 ring-1 ring-yellow-500/20'
+                : ''
                 }`}
             >
               {/* Badge */}
@@ -256,8 +269,8 @@ export default function ClientPlans() {
                 onClick={() => !isCurrent && handlePurchase(plan)}
                 disabled={isCurrent || purchasing === plan.id}
                 className={`w-full py-3 rounded-xl text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-2 ${isCurrent
-                    ? 'bg-primary/10 text-primary border border-primary/20 cursor-default'
-                    : meta.buttonStyle
+                  ? 'bg-primary/10 text-primary border border-primary/20 cursor-default'
+                  : meta.buttonStyle
                   } disabled:opacity-60`}
               >
                 {purchasing === plan.id && <Loader2 className="w-4 h-4 animate-spin" />}

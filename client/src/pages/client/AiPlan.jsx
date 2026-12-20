@@ -12,11 +12,12 @@ export default function AiPlan() {
   const [activeTab, setActiveTab] = useState('workout');
   const navigate = useNavigate();
   const { user } = useAuthStore();
-  
+
   const [loading, setLoading] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
   const [aiRequest, setAiRequest] = useState(null);
-  
+  const [activeRequestId, setActiveRequestId] = useState(null);
+
   // Week 2 State
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -48,31 +49,70 @@ export default function AiPlan() {
   }, [user, navigate]);
 
   // Background polling for AI Plan generation status
+  // Background polling for AI Plan status and trainer approval
   useEffect(() => {
-    if (!aiRequest || !['PENDING', 'GENERATING'].includes(aiRequest.status)) {
+    const activeStatuses = [
+      'PENDING',
+      'GENERATING',
+      'GENERATED',
+      'TRAINER_REVIEWED',
+    ];
+
+    if (
+      !aiRequest ||
+      !activeStatuses.includes(aiRequest.status) ||
+      !activeRequestId
+    ) {
       return;
     }
 
     const interval = setInterval(async () => {
       try {
         const res = await aiPlansApi.getMyPlans();
-        if (res.success && res.data && res.data.length > 0) {
-          const latest = res.data[0];
-          setAiRequest(latest);
 
-          if (latest.status === 'GENERATED') {
-            toast.success("Your plans are generated and waiting for trainer review.");
-          } else if (latest.status === 'GENERATION_FAILED') {
-            toast.error(latest.error_message || "AI Plan generation failed.");
+        if (res.success && res.data) {
+          const currentRequest = res.data.find(
+            (item) => Number(item.id) === Number(activeRequestId)
+          );
+
+          if (currentRequest) {
+            // Notify only when generation first completes
+            if (
+              aiRequest.status !== currentRequest.status &&
+              currentRequest.status === 'GENERATED'
+            ) {
+              toast.success(
+                'Your plans are generated and waiting for trainer review.'
+              );
+            }
+
+            if (currentRequest.status === 'GENERATION_FAILED') {
+              toast.error(
+                currentRequest.error_message || 'AI Plan generation failed.'
+              );
+              setActiveRequestId(null);
+            }
+
+            if (currentRequest.status === 'ASSIGNED') {
+              const assignedDate = new Date(currentRequest.updated_at);
+              const diffDays = Math.floor(
+                (Date.now() - assignedDate.getTime()) / (1000 * 60 * 60 * 24)
+              );
+
+              setDaysPassed(Math.max(0, diffDays));
+              setActiveRequestId(null);
+            }
+
+            setAiRequest(currentRequest);
           }
         }
       } catch (err) {
-        console.error("Polling error fetching AI plan status:", err);
+        console.error('Polling error fetching AI plan status:', err);
       }
     }, 3000);
 
     return () => clearInterval(interval);
-  }, [aiRequest?.status]);
+  }, [aiRequest?.status, activeRequestId]);
 
   const fetchAiPlans = async () => {
     try {
@@ -81,7 +121,17 @@ export default function AiPlan() {
       if (res.success && res.data && res.data.length > 0) {
         const latest = res.data[0];
         setAiRequest(latest);
-        
+
+        if (
+          ['PENDING', 'GENERATING', 'GENERATED', 'TRAINER_REVIEWED'].includes(
+            latest.status
+          )
+        ) {
+          setActiveRequestId(latest.id);
+        } else {
+          setActiveRequestId(null);
+        }
+
         if (latest.status === 'ASSIGNED') {
           // Calculate days passed since assignment
           const assignedDate = new Date(latest.updated_at);
@@ -124,8 +174,14 @@ export default function AiPlan() {
     try {
       setIsGenerating(true);
       const res = await aiPlansApi.generatePlan(formData);
+
       if (res.success) {
-        toast.success(res.message || "Your weekly workout and diet plans are being generated.");
+        setActiveRequestId(res.request_id);
+
+        toast.success(
+          res.message || "Your weekly workout and diet plans are being generated."
+        );
+
         await fetchAiPlans();
       }
     } catch (error) {
@@ -152,6 +208,7 @@ export default function AiPlan() {
       setIsGenerating(true);
       const res = await aiPlansApi.generatePlan({ feedback });
       if (res.success) {
+        setActiveRequestId(res.request_id);
         toast.success(res.message || "Your adaptive plan is being generated in the background.");
         setShowFeedbackModal(false);
         await fetchAiPlans();
@@ -181,8 +238,8 @@ export default function AiPlan() {
               onClick={() => setActiveTab('workout')}
               className={cn(
                 "flex items-center pb-3 text-sm font-medium transition-colors border-b-2",
-                activeTab === 'workout' 
-                  ? "border-primary text-primary" 
+                activeTab === 'workout'
+                  ? "border-primary text-primary"
                   : "border-transparent text-gray-400 hover:text-white"
               )}
             >
@@ -193,8 +250,8 @@ export default function AiPlan() {
               onClick={() => setActiveTab('diet')}
               className={cn(
                 "flex items-center pb-3 text-sm font-medium transition-colors border-b-2",
-                activeTab === 'diet' 
-                  ? "border-primary text-primary" 
+                activeTab === 'diet'
+                  ? "border-primary text-primary"
                   : "border-transparent text-gray-400 hover:text-white"
               )}
             >
@@ -216,7 +273,7 @@ export default function AiPlan() {
             </div>
           </div>
           {activeTab === 'workout' ? <MyWorkout /> : <MyDiet />}
-          
+
           {/* Week 2 Generation Eligibility */}
           <div className="mt-8 border-t border-border/50 pt-8 flex flex-col items-center">
             {daysPassed < 6 ? (
@@ -235,7 +292,7 @@ export default function AiPlan() {
                 <p className="text-sm text-gray-400 mb-6">
                   Tell us how your week went so we can adapt your next plan.
                 </p>
-                <button 
+                <button
                   onClick={() => setShowFeedbackModal(true)}
                   className="bg-primary text-black font-semibold px-6 py-3 rounded-lg hover:bg-primary/90 transition-colors w-full"
                 >
@@ -252,7 +309,7 @@ export default function AiPlan() {
             <div className="bg-card w-full max-w-lg rounded-2xl p-6 border border-border">
               <h3 className="text-2xl font-bold text-white mb-2">How was your Week {aiRequest.week_number}?</h3>
               <p className="text-sm text-gray-400 mb-6">What went well? What was difficult? Any changes you'd like next week?</p>
-              
+
               <form onSubmit={handleFeedbackSubmit}>
                 <textarea
                   required
@@ -261,7 +318,7 @@ export default function AiPlan() {
                   placeholder="The leg workout was too intense and I need more recovery time..."
                   className="w-full h-32 bg-background border border-border rounded-lg p-4 text-white focus:border-primary focus:outline-none mb-6 resize-none"
                 />
-                
+
                 <div className="flex justify-end gap-3">
                   <button
                     type="button"
@@ -309,8 +366,8 @@ export default function AiPlan() {
             {isGeneratingStep
               ? "Your weekly workout and diet plans are being generated."
               : isGeneratedStep
-              ? "Your plans are generated and waiting for trainer review."
-              : "Your plans have been reviewed and are awaiting final assignment."}
+                ? "Your plans are generated and waiting for trainer review."
+                : "Your plans have been reviewed and are awaiting final assignment."}
           </p>
           <div className="p-4 bg-background rounded-xl text-sm text-gray-400 text-left border border-border/50 space-y-3">
             <div className="flex items-center gap-2.5">
@@ -413,13 +470,13 @@ export default function AiPlan() {
             <h3 className="text-lg font-semibold flex items-center gap-2 text-white">
               <Dumbbell className="w-5 h-5 text-primary" /> Workout Preferences
             </h3>
-            
+
             <div>
               <label className="block text-sm text-gray-400 mb-2">Days per week (2-7)</label>
-              <input 
-                type="number" 
-                name="workout_days_per_week" 
-                min="2" max="7" 
+              <input
+                type="number"
+                name="workout_days_per_week"
+                min="2" max="7"
                 value={formData.workout_days_per_week}
                 onChange={handleChange}
                 className="w-full bg-background border border-border rounded-lg px-4 py-2 text-white focus:border-primary focus:outline-none"
@@ -428,7 +485,7 @@ export default function AiPlan() {
 
             <div>
               <label className="block text-sm text-gray-400 mb-2">Session duration</label>
-              <select 
+              <select
                 name="session_duration_minutes"
                 value={formData.session_duration_minutes}
                 onChange={handleChange}
@@ -443,7 +500,7 @@ export default function AiPlan() {
 
             <div>
               <label className="block text-sm text-gray-400 mb-2">Location</label>
-              <select 
+              <select
                 name="workout_location"
                 value={formData.workout_location}
                 onChange={handleChange}
@@ -465,8 +522,8 @@ export default function AiPlan() {
                     onClick={() => handleEquipmentToggle(eq)}
                     className={cn(
                       "px-3 py-1.5 rounded-full text-xs font-medium transition-colors border",
-                      formData.equipment.includes(eq) 
-                        ? "bg-primary/20 border-primary text-primary" 
+                      formData.equipment.includes(eq)
+                        ? "bg-primary/20 border-primary text-primary"
                         : "bg-background border-border text-gray-400 hover:border-gray-600"
                     )}
                   >
@@ -478,9 +535,9 @@ export default function AiPlan() {
 
             <div>
               <label className="block text-sm text-gray-400 mb-2">Physical limitations/Injuries</label>
-              <input 
-                type="text" 
-                name="physical_limitations" 
+              <input
+                type="text"
+                name="physical_limitations"
                 value={formData.physical_limitations}
                 onChange={handleChange}
                 placeholder="e.g. Bad lower back, Knee pain..."
@@ -497,9 +554,9 @@ export default function AiPlan() {
 
             <div>
               <label className="block text-sm text-gray-400 mb-2">Sleep (hours/night)</label>
-              <input 
-                type="number" 
-                name="sleep_hours" 
+              <input
+                type="number"
+                name="sleep_hours"
                 min="4" max="12" step="0.5"
                 value={formData.sleep_hours}
                 onChange={handleChange}
@@ -509,10 +566,10 @@ export default function AiPlan() {
 
             <div>
               <label className="block text-sm text-gray-400 mb-2">Stress Level (1-Low, 5-High)</label>
-              <input 
-                type="range" 
-                name="stress_level" 
-                min="1" max="5" 
+              <input
+                type="range"
+                name="stress_level"
+                min="1" max="5"
                 value={formData.stress_level}
                 onChange={handleChange}
                 className="w-full accent-primary"
@@ -522,10 +579,10 @@ export default function AiPlan() {
 
             <div>
               <label className="block text-sm text-gray-400 mb-2">Meals per day</label>
-              <input 
-                type="number" 
-                name="meals_per_day" 
-                min="2" max="6" 
+              <input
+                type="number"
+                name="meals_per_day"
+                min="2" max="6"
                 value={formData.meals_per_day}
                 onChange={handleChange}
                 className="w-full bg-background border border-border rounded-lg px-4 py-2 text-white focus:border-primary focus:outline-none"
@@ -534,9 +591,9 @@ export default function AiPlan() {
 
             <div>
               <label className="block text-sm text-gray-400 mb-2">Water Target (Liters)</label>
-              <input 
-                type="number" 
-                name="water_target_liters" 
+              <input
+                type="number"
+                name="water_target_liters"
                 min="1" max="6" step="0.5"
                 value={formData.water_target_liters}
                 onChange={handleChange}
@@ -546,9 +603,9 @@ export default function AiPlan() {
 
             <div>
               <label className="block text-sm text-gray-400 mb-2">Dislikes or Allergies</label>
-              <input 
-                type="text" 
-                name="food_dislikes_allergies" 
+              <input
+                type="text"
+                name="food_dislikes_allergies"
                 value={formData.food_dislikes_allergies}
                 onChange={handleChange}
                 placeholder="e.g. Peanuts, Mushrooms, Dairy..."
@@ -559,7 +616,7 @@ export default function AiPlan() {
         </div>
 
         <div className="flex justify-end pt-6 border-t border-border mt-8">
-          <button 
+          <button
             type="submit"
             disabled={isGenerating}
             className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-background px-8 py-3 rounded-xl font-bold transition-all shadow-lg shadow-primary/20 disabled:opacity-50 disabled:cursor-not-allowed"

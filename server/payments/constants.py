@@ -19,6 +19,9 @@ GROUP_WORKOUT_PERIOD_CREDITS = 16
 
 VALID_SESSION_TYPES = ("PERSONAL", "GROUP")
 
+# Minimum payout threshold in INR
+MINIMUM_PAYOUT_AMOUNT_INR = Decimal("500.00")
+
 # Standard currency conversion: 1 USD = 84.00 INR
 DEFAULT_USD_TO_INR_EXCHANGE_RATE = Decimal("84.00")
 
@@ -131,9 +134,12 @@ def get_session_gross_value_from_subscription(subscription, session_type: str = 
             f"Invalid billing cycle '{billing_cycle}'. Must be one of {ClientSubscription.BillingCycle.values}."
         )
 
-    amount_paid = Decimal(str(subscription.amount_paid)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    if amount_paid < Decimal("0.00"):
-        raise ValueError(f"Subscription amount_paid cannot be negative. Got {amount_paid}")
+    raw_amount = Decimal(str(subscription.amount_paid)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if raw_amount < Decimal("0.00"):
+        raise ValueError(f"Subscription amount_paid cannot be negative. Got {raw_amount}")
+
+    sub_currency = (getattr(subscription, "currency", None) or "INR").upper()
+    amount_paid = convert_to_inr(raw_amount, sub_currency)
 
     is_yearly = (billing_cycle == ClientSubscription.BillingCycle.YEARLY)
     period_amount = (amount_paid / Decimal("13.00")) if is_yearly else amount_paid

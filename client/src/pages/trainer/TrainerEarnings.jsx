@@ -11,6 +11,8 @@ import Modal from "../../components/ui/Modal";
 import Input from "../../components/ui/Input";
 import PageLoader from "../../components/ui/PageLoader";
 
+const MIN_PAYOUT_INR = 500;
+
 const TrainerEarnings = () => {
   const [dashboardData, setDashboardData] = useState(null);
   const [earnings, setEarnings] = useState([]);
@@ -63,8 +65,8 @@ const TrainerEarnings = () => {
     const amountNum = parseFloat(payoutAmount);
     const available = parseFloat(dashboardData?.wallet?.available_balance || 0);
 
-    if (isNaN(amountNum) || amountNum < 1.0) {
-      toast.error("Minimum payout request amount is ₹1.00.");
+    if (isNaN(amountNum) || amountNum < MIN_PAYOUT_INR) {
+      toast.error(`Minimum payout request amount is ₹${MIN_PAYOUT_INR}.00.`);
       return;
     }
 
@@ -83,7 +85,11 @@ const TrainerEarnings = () => {
         fetchFinancialData();
       }
     } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to submit payout request.");
+      toast.error(
+        error.response?.data?.message ||
+        error.response?.data?.errors?.amount?.[0] ||
+        "Failed to submit payout request."
+      );
     } finally {
       setIsSubmittingPayout(false);
     }
@@ -151,7 +157,12 @@ const TrainerEarnings = () => {
             variant="primary"
             size="sm"
             onClick={() => setIsPayoutModalOpen(true)}
-            disabled={parseFloat(wallet.available_balance || 0) < 1.0}
+            disabled={parseFloat(wallet.available_balance || 0) < MIN_PAYOUT_INR}
+            title={
+              parseFloat(wallet.available_balance || 0) < MIN_PAYOUT_INR
+                ? `Minimum ₹${MIN_PAYOUT_INR}.00 available balance required`
+                : "Request payout withdrawal"
+            }
             className="bg-emerald-600 hover:bg-emerald-500 flex items-center gap-2"
           >
             <ArrowUpRight className="w-4 h-4" />
@@ -360,7 +371,7 @@ const TrainerEarnings = () => {
           <div className="p-12 text-center text-gray-400 space-y-2">
             <Wallet className="w-10 h-10 mx-auto text-gray-600" />
             <p className="text-sm font-medium text-white">No payout requests yet</p>
-            <p className="text-xs text-gray-500">When your available balance is at least ₹1.00, you can request a withdrawal.</p>
+            <p className="text-xs text-gray-500">When your available balance is at least ₹{MIN_PAYOUT_INR}.00, you can request a withdrawal.</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -432,7 +443,7 @@ const TrainerEarnings = () => {
               ₹{parseFloat(wallet.available_balance || 0).toFixed(2)}
             </div>
             <p className="text-[11px] text-gray-400">
-              Minimum withdrawal: ₹1.00. Funds will be reserved until admin processes your bank transfer.
+              Minimum withdrawal: ₹{MIN_PAYOUT_INR}.00. Funds will be reserved until admin processes your bank transfer.
             </p>
           </div>
 
@@ -441,7 +452,7 @@ const TrainerEarnings = () => {
             <Input
               type="number"
               step="0.01"
-              min="1.00"
+              min={MIN_PAYOUT_INR}
               max={parseFloat(wallet.available_balance || 0)}
               value={payoutAmount}
               onChange={(e) => setPayoutAmount(e.target.value)}
@@ -465,7 +476,7 @@ const TrainerEarnings = () => {
               type="submit"
               variant="primary"
               size="sm"
-              disabled={isSubmittingPayout || !payoutAmount || parseFloat(payoutAmount) < 1.0}
+              disabled={isSubmittingPayout || !payoutAmount || parseFloat(payoutAmount) < MIN_PAYOUT_INR}
               className="bg-emerald-600 hover:bg-emerald-500"
             >
               {isSubmittingPayout ? "Submitting..." : "Submit Payout Request"}

@@ -31,18 +31,51 @@ logger = logging.getLogger(__name__)
 
 
 # ── Gemini setup ─────────────────────────────────────────────────────────────
-
 def _call_gemini(prompt):
-    """Calls Gemini API using the new google.genai SDK."""
+    """Calls Gemini API and validates the response."""
+
     api_key = getattr(settings, "GEMINI_API_KEY", None)
+
+    # Check whether the SDK is installed
+    if google_genai is None:
+        logger.error("Google GenAI SDK is not installed.")
+        raise RuntimeError(
+            "AI service is currently unavailable. Please try again later."
+        )
+
+    # Check API key configuration
     if not api_key:
-        raise ValidationError("GEMINI_API_KEY is not configured in settings.")
-    client = google_genai.Client(api_key=api_key)
-    response = client.models.generate_content(
-        model="gemini-3.8-flash",
-        contents=prompt,
-    )
-    return response.text
+        logger.error("GEMINI_API_KEY is not configured.")
+        raise RuntimeError(
+            "AI service is not configured. Please contact support."
+        )
+
+    try:
+        client = google_genai.Client(api_key=api_key)
+
+        response = client.models.generate_content(
+            model="gemini-3.6-flash",
+            contents=prompt,
+        )
+
+        # Check whether Gemini returned a response
+        if response is None:
+            raise ValueError("Gemini returned an empty response.")
+
+        # Check whether the response contains text
+        response_text = response.text
+
+        if not response_text or not response_text.strip():
+            raise ValueError("Gemini returned an empty text response.")
+
+        return response_text
+
+    except Exception as e:
+        logger.exception("Gemini API request failed: %s", e)
+
+        raise RuntimeError(
+            "We couldn't generate your AI plan right now. Please try again later."
+        ) from e
 
 
 # ── Context builders ─────────────────────────────────────────────────────────
@@ -405,16 +438,43 @@ def generate_ai_plan(ai_request):
         ai_data = json.loads(raw_text)
 
     except json.JSONDecodeError as e:
+        logger.exception(
+            "Gemini returned invalid JSON for request %s",
+            ai_request.id
+        )
+
         ai_request.status = AIPlanRequest.Status.GENERATION_FAILED
-        ai_request.error_message = f"Gemini returned invalid JSON: {str(e)}"
-        ai_request.save()
-        raise ValidationError("AI returned invalid JSON. Please try again.")
+        ai_request.error_message = (
+            "We couldn't generate your AI plan right now. "
+            "Please try again later."
+        )
+        ai_request.save(
+            update_fields=["status", "error_message"]
+        )
+
+        raise ValidationError(
+            "We couldn't generate your AI plan right now. "
+            "Please try again later."
+        ) from e
     except Exception as e:
+        logger.exception(
+            "AI generation failed for request %s",
+            ai_request.id
+        )
+
         ai_request.status = AIPlanRequest.Status.GENERATION_FAILED
-        ai_request.error_message = str(e)
-        ai_request.save()
-        logger.exception("Gemini API call failed")
-        raise ValidationError(f"AI generation failed: {str(e)}")
+        ai_request.error_message = (
+            "We couldn't generate your AI plan right now. "
+            "Please try again later."
+        )
+        ai_request.save(
+            update_fields=["status", "error_message"]
+        )
+
+        raise ValidationError(
+            "We couldn't generate your AI plan right now. "
+            "Please try again later."
+        ) from e
 
     # Parse and save plans atomically so failure in either plan rolls back both,
     # preventing incomplete or orphaned plan records in the database.
@@ -468,5 +528,18 @@ def assign_ai_plans_to_client(ai_request):
     from .models import AIPlanRequest
     ai_request.status = AIPlanRequest.Status.ASSIGNED
     ai_request.save(update_fields=["status"])
+
+    from notifications.models import Notification
+    from notifications.services import create_notification
+    create_notification(
+        recipient=client,
+        notification_type=Notification.NotificationType.AI_WORKOUT_GENERATED,
+        related_object_id=ai_request.workout_plan_id,
+    )
+    create_notification(
+        recipient=client,
+        notification_type=Notification.NotificationType.AI_DIET_GENERATED,
+        related_object_id=ai_request.diet_plan_id,
+    )
 
     return ai_request

@@ -50,15 +50,9 @@ export default function Chat() {
   };
 
   useEffect(() => {
-    if (!user?.id) {
-      authApi.checkAuth().then(res => {
-        if (res.success) {
-          useAuthStore.getState().setAuth(res.data);
-        }
-      }).catch(() => {});
-    }
     loadConversations();
-    return () => disconnectWs(); // Cleanup WS on unmount
+
+    return () => disconnectWs();
   }, []);
 
   return (
@@ -93,9 +87,9 @@ export default function Chat() {
         "flex-1 flex flex-col min-w-0",
         !activeConversationId ? "hidden md:flex" : "flex"
       )}>
-        <ChatWindow 
-          conversation={activeConversation} 
-          onBack={() => setActiveConversation(null)} 
+        <ChatWindow
+          conversation={activeConversation}
+          onBack={() => setActiveConversation(null)}
         />
       </div>
     </div>

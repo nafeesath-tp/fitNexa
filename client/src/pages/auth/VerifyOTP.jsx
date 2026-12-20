@@ -63,7 +63,7 @@ const VerifyOTP = () => {
         email: email,
         otp: data.otp
       });
-      
+
       if (response.data.success) {
         toast.success(response.data.message || 'Email verified successfully!');
         sessionStorage.removeItem(`otpExpireTime_${email}`);
@@ -72,7 +72,15 @@ const VerifyOTP = () => {
         toast.error(response.data.message || 'Invalid OTP.');
       }
     } catch (error) {
-      toast.error(error.response?.data?.message || 'An error occurred during verification.');
+      const errorData = error.response?.data;
+      const otpError = errorData?.errors?.otp;
+
+      toast.error(
+        (Array.isArray(otpError) ? otpError[0] : otpError) ||
+        errorData?.message ||
+        'An error occurred during verification.'
+      );
+
     } finally {
       setIsLoading(false);
     }
@@ -80,14 +88,14 @@ const VerifyOTP = () => {
 
   const handleResendOTP = async () => {
     if (timer > 0) return;
-    
+
     try {
       setIsResending(true);
       const response = await api.post('/api/auth/resend-otp/', {
         email: email,
         purpose: 'SIGNUP'
       });
-      
+
       if (response.data.success) {
         toast.success(response.data.message || 'OTP resent successfully!');
         sessionStorage.setItem(`otpExpireTime_${email}`, (Date.now() + 300 * 1000).toString());
@@ -109,7 +117,7 @@ const VerifyOTP = () => {
           Fit<span className="text-primary">Nexa</span>
         </Link>
       </div>
-      
+
       <Card>
         <CardHeader className="space-y-2 text-center pb-8">
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
@@ -124,11 +132,11 @@ const VerifyOTP = () => {
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <FormField>
               <FormLabel>Verification Code (OTP)</FormLabel>
-              <Input 
-                placeholder="123456" 
+              <Input
+                placeholder="123456"
                 maxLength={6}
-                {...register('otp')} 
-                error={errors.otp} 
+                {...register('otp')}
+                error={errors.otp}
               />
               <FormError error={errors.otp} />
             </FormField>

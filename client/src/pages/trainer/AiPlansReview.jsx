@@ -3,6 +3,7 @@ import { aiPlansApi } from '../../services/aiPlansApi';
 import { Sparkles, Clock, CheckCircle2, XCircle, ArrowRight, CalendarDays } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { deduplicateRequest } from '../../utils/requestDeduplication';
 
 export default function AiPlansReview() {
   const [plans, setPlans] = useState([]);
@@ -19,7 +20,10 @@ export default function AiPlansReview() {
 
     const interval = setInterval(async () => {
       try {
-        const res = await aiPlansApi.getAllTrainerPlans();
+        const res = await deduplicateRequest(
+          'trainer-ai-plans',
+          () => aiPlansApi.getAllTrainerPlans()
+        );
         if (res.success) {
           setPlans(res.data);
         }
@@ -34,10 +38,12 @@ export default function AiPlansReview() {
   const fetchPlans = async () => {
     try {
       setLoading(true);
-      const res = await aiPlansApi.getAllTrainerPlans();
-      if (res.success) {
-        setPlans(res.data);
-      }
+      const res = await deduplicateRequest(
+        'trainer-ai-plans',
+        () => aiPlansApi.getAllTrainerPlans()
+      );
+      setPlans(res.data);
+
     } catch (error) {
       toast.error("Failed to load AI plans");
     } finally {
@@ -46,18 +52,18 @@ export default function AiPlansReview() {
   };
 
   const getStatusBadge = (status) => {
-    switch(status) {
+    switch (status) {
       case 'PENDING':
       case 'GENERATING':
-        return <span className="bg-yellow-500/10 text-yellow-500 border border-yellow-500/20 px-2 py-1 rounded-full text-xs font-bold flex items-center gap-1"><Clock className="w-3 h-3"/> Generating</span>;
+        return <span className="bg-yellow-500/10 text-yellow-500 border border-yellow-500/20 px-2 py-1 rounded-full text-xs font-bold flex items-center gap-1"><Clock className="w-3 h-3" /> Generating</span>;
       case 'GENERATED':
-        return <span className="bg-blue-500/10 text-blue-400 border border-blue-500/20 px-2 py-1 rounded-full text-xs font-bold flex items-center gap-1"><Sparkles className="w-3 h-3"/> Review Needed</span>;
+        return <span className="bg-blue-500/10 text-blue-400 border border-blue-500/20 px-2 py-1 rounded-full text-xs font-bold flex items-center gap-1"><Sparkles className="w-3 h-3" /> Review Needed</span>;
       case 'TRAINER_REVIEWED':
         return <span className="bg-blue-500/10 text-blue-400 border border-blue-500/20 px-2 py-1 rounded-full text-xs font-bold flex items-center gap-1">Reviewed</span>;
       case 'ASSIGNED':
-        return <span className="bg-green-500/10 text-green-500 border border-green-500/20 px-2 py-1 rounded-full text-xs font-bold flex items-center gap-1"><CheckCircle2 className="w-3 h-3"/> Assigned</span>;
+        return <span className="bg-green-500/10 text-green-500 border border-green-500/20 px-2 py-1 rounded-full text-xs font-bold flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Assigned</span>;
       case 'GENERATION_FAILED':
-        return <span className="bg-red-500/10 text-red-500 border border-red-500/20 px-2 py-1 rounded-full text-xs font-bold flex items-center gap-1"><XCircle className="w-3 h-3"/> Failed</span>;
+        return <span className="bg-red-500/10 text-red-500 border border-red-500/20 px-2 py-1 rounded-full text-xs font-bold flex items-center gap-1"><XCircle className="w-3 h-3" /> Failed</span>;
       default:
         return <span className="bg-gray-500/10 text-gray-400 border border-gray-500/20 px-2 py-1 rounded-full text-xs font-bold">{status}</span>;
     }
@@ -124,7 +130,7 @@ export default function AiPlansReview() {
                           <Clock className="w-3.5 h-3.5 animate-pulse" /> Generating...
                         </span>
                       ) : (
-                        <Link 
+                        <Link
                           to={`/trainer/ai-plans/${plan.id}`}
                           className="inline-flex items-center gap-1 text-sm text-primary hover:text-white transition-colors"
                         >

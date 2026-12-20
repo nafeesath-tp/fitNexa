@@ -4,6 +4,7 @@ import { Toaster } from 'react-hot-toast';
 import { CustomAlertContainer } from './components/ui/CustomAlert';
 import { useAuthStore } from './stores/authStore';
 import { authApi } from './services/auth/authApi';
+import { deduplicateRequest } from './utils/requestDeduplication';
 
 // Components & Layouts
 import PageLoader from './components/ui/PageLoader';
@@ -72,7 +73,10 @@ function App() {
     // Check authentication status on initial load
     const initAuth = async () => {
       try {
-        const response = await authApi.checkAuth();
+        const response = await deduplicateRequest(
+          'auth-check',
+          () => authApi.checkAuth()
+        );
         if (response.success) {
           useAuthStore.getState().setAuth(response.data);
         } else {
@@ -84,7 +88,7 @@ function App() {
         useAuthStore.getState().setLoading(false);
       }
     };
-    
+
     initAuth();
   }, []);
 
@@ -97,7 +101,7 @@ function App() {
       <Toaster position="top-right" />
       <CustomAlertContainer />
       <Routes>
-        
+
         {/* PUBLIC ROUTES (Logged out users only) */}
         <Route element={<PublicRoute />}>
           <Route element={<AuthLayout />}>
@@ -113,22 +117,22 @@ function App() {
         {/* CLIENT ROUTES (Protected) */}
         <Route element={<ProtectedRoute allowedRoles={['CLIENT']} />}>
           <Route path="/client" element={<ClientLayout />}>
-            <Route path="basic-setup"  element={<BasicProfileSetup />} />
-            <Route path="setup"        element={<ProfileSetup />} />
-            <Route path="home"         element={<Home />} />
-            <Route path="dashboard"    element={<ClientDashboard />} />
-            <Route path="workout"      element={<AiPlan />} />
-            <Route path="my-workout"   element={<MyWorkout />} />
-            <Route path="my-diet"      element={<MyDiet />} />
-            <Route path="booking"      element={<ClientBooking />} />
+            <Route path="basic-setup" element={<BasicProfileSetup />} />
+            <Route path="setup" element={<ProfileSetup />} />
+            <Route path="home" element={<Home />} />
+            <Route path="dashboard" element={<ClientDashboard />} />
+            <Route path="workout" element={<AiPlan />} />
+            <Route path="my-workout" element={<MyWorkout />} />
+            <Route path="my-diet" element={<MyDiet />} />
+            <Route path="booking" element={<ClientBooking />} />
             <Route path="group-workouts" element={<ClientGroupWorkouts />} />
-            <Route path="chat"           element={<Chat />} />
-            <Route path="profile"        element={<EditProfile />} />
-            <Route path="plans"        element={<ClientPlans />} />
-            <Route path="videos"             element={<ClientVideos />} />
+            <Route path="chat" element={<Chat />} />
+            <Route path="profile" element={<EditProfile />} />
+            <Route path="plans" element={<ClientPlans />} />
+            <Route path="videos" element={<ClientVideos />} />
             <Route path="subscription-history" element={<SubscriptionHistory />} />
-            <Route path="checkout/success"    element={<CheckoutSuccess />} />
-            <Route path="checkout/cancel"     element={<CheckoutCancel />} />
+            <Route path="checkout/success" element={<CheckoutSuccess />} />
+            <Route path="checkout/cancel" element={<CheckoutCancel />} />
           </Route>
         </Route>
 
@@ -149,8 +153,8 @@ function App() {
             <Route path="slots" element={<TrainerSlots />} />
             <Route path="sessions" element={<TrainerSessions />} />
             <Route path="group-workouts" element={<TrainerGroupWorkouts />} />
-            <Route path="earnings"       element={<TrainerEarnings />} />
-            <Route path="chat"           element={<Chat />} />
+            <Route path="earnings" element={<TrainerEarnings />} />
+            <Route path="chat" element={<Chat />} />
           </Route>
         </Route>
 
@@ -162,11 +166,11 @@ function App() {
             <Route path="clients" element={<AdminClients />} />
             <Route path="specializations" element={<AdminSpecializations />} />
             <Route path="subscriptions" element={<AdminSubscriptions />} />
-            <Route path="finance"       element={<AdminFinance />} />
+            <Route path="finance" element={<AdminFinance />} />
             <Route path="content" element={<AdminContent />} />
             <Route path="client-assignments" element={<AdminClientAssignments />} />
-            <Route path="video-analytics"    element={<AdminVideoAnalytics />} />
-            <Route path="chat-reports"        element={<AdminChatReports />} />
+            <Route path="video-analytics" element={<AdminVideoAnalytics />} />
+            <Route path="chat-reports" element={<AdminChatReports />} />
           </Route>
         </Route>
 

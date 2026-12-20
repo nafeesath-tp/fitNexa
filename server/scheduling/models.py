@@ -111,7 +111,7 @@ class PersonalTrainingSession(models.Model):
 
     client = models.ForeignKey(User, on_delete=models.CASCADE, related_name='client_sessions')
     trainer = models.ForeignKey(User, on_delete=models.CASCADE, related_name='trainer_sessions')
-    slot = models.ForeignKey(TrainerSlot, on_delete=models.PROTECT, related_name='sessions', null=True, blank=True)
+    slot = models.ForeignKey(TrainerSlot, on_delete=models.SET_NULL, related_name='sessions', null=True, blank=True)
     
     # Mirrored for easy querying and historical records
     date = models.DateField()
@@ -123,6 +123,7 @@ class PersonalTrainingSession(models.Model):
     
     created_at = models.DateTimeField(auto_now_add=True)
     completed_at = models.DateTimeField(null=True, blank=True)
+    reminder_sent_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['date', 'start_time']

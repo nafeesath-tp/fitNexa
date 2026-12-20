@@ -4,8 +4,10 @@ import { useAuthStore } from '../stores/authStore';
 import { useTrainerStore } from '../stores/trainerStore';
 import { authApi } from '../services/auth/authApi';
 import Navbar from '../components/layout/Navbar';
+import NotificationBell from '../components/notifications/NotificationBell';
+import { useNotificationStore } from '../stores/notificationStore';
 import toast from 'react-hot-toast';
-import { LayoutDashboard, Users, CalendarDays, MessageSquare, Wallet, Clock, LogOut, Bell, Menu, X, Activity, Layers2, Sparkles, LayoutGrid } from 'lucide-react';
+import { LayoutDashboard, Users, CalendarDays, MessageSquare, Wallet, Clock, LogOut, Menu, X, Sparkles, LayoutGrid } from 'lucide-react';
 import { cn } from '../utils/cn';
 
 const TrainerLayout = () => {
@@ -22,6 +24,7 @@ const TrainerLayout = () => {
       await authApi.logout();
       clearAuth();
       clearProfile();
+      useNotificationStore.getState().clearNotifications();
       navigate('/login', { replace: true });
       toast.success('Logged out successfully');
     } catch (error) {
@@ -51,6 +54,7 @@ const TrainerLayout = () => {
             image: profile?.profile_image,
             name: user?.first_name || 'Trainer'
           }}
+          notificationSlot={<NotificationBell />}
           onLogout={handleLogout}
         />
         <main className="flex-1">
@@ -153,10 +157,7 @@ const TrainerLayout = () => {
           </button>
 
           <div className="flex items-center gap-4">
-            <button className="relative text-gray-400 hover:text-white transition-colors">
-              <Bell className="w-5 h-5" />
-              <span className="absolute top-0 right-0 w-2 h-2 bg-red-500 rounded-full border border-[#0a110e]"></span>
-            </button>
+            <NotificationBell />
             <Link to="/trainer/profile" className="w-8 h-8 rounded-full overflow-hidden border border-primary/20 cursor-pointer hidden lg:block">
                {profile?.profile_image ? (
                 <img src={profile.profile_image} alt="Profile" className="w-full h-full object-cover" />

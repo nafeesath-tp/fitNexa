@@ -17,6 +17,7 @@ from client_management.models import TrainerAssignment
 from accounts.models import User
 from accounts.permissions import IsAdmin
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.utils import timezone
 import datetime
 
 
@@ -45,11 +46,7 @@ class TrainerAvailabilityListCreateView(generics.ListCreateAPIView):
         try:
             instance = serializer.save(trainer=self.request.user)
             instance.clean()
-            # Automatically generate slots for the next 14 days so clients can immediately book
-            import datetime
-            from .services import generate_slots_for_trainer
-            today = datetime.date.today()
-            generate_slots_for_trainer(self.request.user, today, today + datetime.timedelta(days=14))
+            
         except DjangoValidationError as e:
             instance.delete()
             raise drf_serializers.ValidationError(e.message_dict if hasattr(e, 'message_dict') else {'detail': e.messages})
@@ -72,20 +69,36 @@ class TrainerAvailabilityDetailView(generics.RetrieveUpdateDestroyAPIView):
     def perform_destroy(self, instance):
         trainer = instance.trainer
         day_of_week = instance.day_of_week
+        deleted_start = instance.start_time
+        deleted_end = instance.end_time
         super().perform_destroy(instance)
-        
-        # If no other availability remains for this day_of_week, remove unbooked available slots on this day of week
-        if not TrainerAvailability.objects.filter(trainer=trainer, day_of_week=day_of_week).exists():
-            import datetime
-            today = datetime.date.today()
-            slots = TrainerSlot.objects.filter(
+
+        remaining = list(
+            TrainerAvailability.objects.filter(
                 trainer=trainer,
-                date__gte=today,
-                status=TrainerSlot.Status.AVAILABLE
+                day_of_week=day_of_week,
+                is_available=True,
             )
-            for s in slots:
-                if s.date.weekday() == day_of_week:
-                    s.delete()
+        )
+        today = timezone.localdate()
+        unbooked_slots = TrainerSlot.objects.filter(
+            trainer=trainer,
+            date__gte=today,
+            status__in=[TrainerSlot.Status.AVAILABLE, TrainerSlot.Status.BLOCKED],
+        )
+
+        for slot in unbooked_slots:
+            if slot.date.weekday() != day_of_week:
+                continue
+            if not remaining:
+                slot.delete()
+            else:
+                still_covered = any(
+                    avail.start_time <= slot.start_time and slot.end_time <= avail.end_time
+                    for avail in remaining
+                )
+                if not still_covered and deleted_start <= slot.start_time and slot.end_time <= deleted_end:
+                    slot.delete()
 
 
 class BlockedDateListCreateView(generics.ListCreateAPIView):
@@ -130,7 +143,7 @@ class TrainerSlotListView(generics.ListCreateAPIView):
     permission_classes = [IsTrainerUser]
 
     def get_queryset(self):
-        qs = TrainerSlot.objects.filter(trainer=self.request.user)
+        qs = TrainerSlot.objects.filter(trainer=self.request.user).prefetch_related('sessions')
         # Optional date filtering
         start_date = self.request.query_params.get('start_date')
         end_date = self.request.query_params.get('end_date')
@@ -174,7 +187,15 @@ class TrainerSlotDestroyView(generics.DestroyAPIView):
         return TrainerSlot.objects.filter(trainer=self.request.user)
 
     def perform_destroy(self, instance):
-        if instance.status == TrainerSlot.Status.BOOKED:
+        if (
+            instance.status == TrainerSlot.Status.BOOKED
+            or instance.sessions.filter(
+                status__in=[
+                    PersonalTrainingSession.Status.BOOKED,
+                    PersonalTrainingSession.Status.RESCHEDULED,
+                ]
+            ).exists()
+        ):
             raise drf_serializers.ValidationError({"detail": "Cannot delete a booked slot."})
         instance.delete()
 
@@ -292,7 +313,7 @@ class ClientAvailableSlotsView(generics.ListAPIView):
         qs = TrainerSlot.objects.filter(
             trainer_id=trainer_id,
             status=TrainerSlot.Status.AVAILABLE,
-            date__gte=datetime.date.today()
+            date__gte=timezone.localdate()
         )
         
         if start_date:

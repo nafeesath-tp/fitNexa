@@ -84,6 +84,18 @@ def _activate_subscription(subscription: ClientSubscription) -> ClientSubscripti
     from payments.services import allocate_subscription_credits
     allocate_subscription_credits(subscription, period_number=1)
 
+    from notifications.models import Notification
+    from notifications.services import create_notification, notify_admins
+    create_notification(
+        recipient=subscription.client,
+        notification_type=Notification.NotificationType.SUBSCRIPTION_ACTIVATED,
+        related_object_id=subscription.id,
+    )
+    notify_admins(
+        Notification.NotificationType.SUBSCRIPTION_PURCHASED,
+        related_object_id=subscription.id,
+    )
+
     return subscription
 
 
@@ -124,7 +136,7 @@ def get_all_subscriptions() -> list:
 
 # ── Client ────────────────────────────────────────────────────────────────────
 
-def purchase_subscription(user, plan_id: int, billing_cycle: str, auto_renew: bool) -> ClientSubscription:
+def purchase_subscription(user, plan_id: int, billing_cycle: str, auto_renew: bool, currency: str = "INR") -> ClientSubscription:
     """
     Create a ClientSubscription with payment_status=PENDING.
 
@@ -171,6 +183,7 @@ def purchase_subscription(user, plan_id: int, billing_cycle: str, auto_renew: bo
         payment_status= ClientSubscription.PaymentStatus.PENDING,
         auto_renew    = auto_renew,
         amount_paid   = amount,
+        currency      = (currency or "INR").upper(),
     )
 
     return subscription
@@ -194,17 +207,24 @@ def confirm_subscription_payment(user, subscription_id: int) -> ClientSubscripti
             {"detail": f"Subscription is already {subscription.payment_status}."}
         )
 
-    # Record payment transaction
+    # Record payment transaction preserving the subscription's collected currency
     from payments.services import record_payment_transaction
     from payments.models import PaymentTransaction
+    tx_currency = (getattr(subscription, "currency", None) or "INR").upper()
+    has_stripe_session = bool(subscription.stripe_session_id)
     record_payment_transaction(
         subscription=subscription,
         amount=subscription.amount_paid,
+        currency=tx_currency,
         transaction_type=PaymentTransaction.TransactionType.SUBSCRIPTION_PURCHASE,
         status=PaymentTransaction.Status.SUCCESS,
-        payment_gateway="SIMULATED",
+        payment_gateway="STRIPE" if has_stripe_session else "SIMULATED",
         stripe_session_id=subscription.stripe_session_id or f"sim_{subscription.id}",
-        idempotency_key=f"SIMULATED_CONFIRM_SUB_{subscription.id}",
+        idempotency_key=(
+            f"STRIPE_CHECKOUT_{subscription.stripe_session_id}"
+            if has_stripe_session
+            else f"SIMULATED_CONFIRM_SUB_{subscription.id}"
+        ),
     )
 
     # Activate the new subscription (which allocates credits)
@@ -237,10 +257,19 @@ def handle_successful_payment(subscription_id: int, stripe_session: dict = None)
 
         session_id = (stripe_session or {}).get('id') or subscription.stripe_session_id or f"sub_{subscription.id}"
         payment_intent = (stripe_session or {}).get('payment_intent', '')
+        tx_currency = (
+            (stripe_session or {}).get('currency')
+            or getattr(subscription, "currency", None)
+            or "USD"
+        ).upper()
+        if tx_currency != subscription.currency:
+            subscription.currency = tx_currency
+            subscription.save(update_fields=["currency", "updated_at"])
 
         record_payment_transaction(
             subscription=subscription,
             amount=subscription.amount_paid,
+            currency=tx_currency,
             transaction_type=PaymentTransaction.TransactionType.SUBSCRIPTION_PURCHASE,
             status=PaymentTransaction.Status.SUCCESS,
             payment_gateway="STRIPE",

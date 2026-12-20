@@ -5,13 +5,14 @@ import { Utensils, CheckCircle2, Circle, ChevronDown, ChevronRight, Flame, Dropl
 import { dietApi } from "../../services/dietApi";
 import { useDietStore } from "../../stores/dietStore";
 import Button from "../../components/ui/Button";
+import { deduplicateRequest } from '../../utils/requestDeduplication';
 
 const GOAL_COLOR = {
-  WEIGHT_LOSS:  "text-green-400 bg-green-500/10 border-green-500/30",
-  MUSCLE_GAIN:  "text-blue-400 bg-blue-500/10 border-blue-500/30",
-  MAINTENANCE:  "text-yellow-400 bg-yellow-500/10 border-yellow-500/30",
-  ENDURANCE:    "text-purple-400 bg-purple-500/10 border-purple-500/30",
-  GENERAL:      "text-gray-300 bg-gray-500/10 border-gray-500/30",
+  WEIGHT_LOSS: "text-green-400 bg-green-500/10 border-green-500/30",
+  MUSCLE_GAIN: "text-blue-400 bg-blue-500/10 border-blue-500/30",
+  MAINTENANCE: "text-yellow-400 bg-yellow-500/10 border-yellow-500/30",
+  ENDURANCE: "text-purple-400 bg-purple-500/10 border-purple-500/30",
+  GENERAL: "text-gray-300 bg-gray-500/10 border-gray-500/30",
 };
 
 export default function MyDiet() {
@@ -29,7 +30,10 @@ export default function MyDiet() {
   const fetchDiet = async () => {
     try {
       setIsLoading(true);
-      const res = await dietApi.getClientCurrentDiet();
+      const res = await deduplicateRequest(
+        "client-current-diet",
+        () => dietApi.getClientCurrentDiet()
+      );
       setCurrentDiet(res.data || null);
       if (res.data?.plan?.weeks?.[0]) {
         setOpenWeeks({ [res.data.plan.weeks[0].id]: true });
@@ -40,6 +44,40 @@ export default function MyDiet() {
       setIsLoading(false);
     }
   };
+  // Silent background refresh
+  useEffect(() => {
+    const interval = setInterval(async () => {
+      try {
+        const res = await deduplicateRequest(
+          "client-current-diet",
+          () => dietApi.getClientCurrentDiet()
+        );
+        const updatedDiet = res.data || null;
+
+        if (!updatedDiet) return;
+
+        // Update only when a new assignment or plan is received
+        const isNewAssignment =
+          currentDiet?.id !== updatedDiet.id ||
+          currentDiet?.plan?.id !== updatedDiet.plan?.id;
+
+        if (isNewAssignment) {
+          setCurrentDiet(updatedDiet);
+
+          // Open the first week of the newly assigned plan
+          if (updatedDiet.plan?.weeks?.[0]) {
+            setOpenWeeks({
+              [updatedDiet.plan.weeks[0].id]: true,
+            });
+          }
+        }
+      } catch (error) {
+        console.error("Background diet refresh failed:", error);
+      }
+    }, 15000);
+
+    return () => clearInterval(interval);
+  }, [currentDiet, setCurrentDiet]);
 
   const handleCompleteMeal = async (mealId, mealName) => {
     try {
@@ -200,17 +238,15 @@ export default function MyDiet() {
                               return (
                                 <div
                                   key={meal.id}
-                                  className={`p-4 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-                                    isCompleted
-                                      ? "bg-green-950/20 border-green-500/40 text-gray-200"
-                                      : "bg-gray-900/60 border-gray-800 hover:border-gray-700 text-white"
-                                  }`}
+                                  className={`p-4 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${isCompleted
+                                    ? "bg-green-950/20 border-green-500/40 text-gray-200"
+                                    : "bg-gray-900/60 border-gray-800 hover:border-gray-700 text-white"
+                                    }`}
                                 >
                                   <div className="space-y-1.5 flex-1">
                                     <div className="flex items-center gap-2">
-                                      <span className={`text-xs px-2.5 py-0.5 rounded font-bold border ${
-                                        isCompleted ? "bg-green-500/20 text-green-300 border-green-500/40" : "bg-gray-800 text-green-400 border-gray-700"
-                                      }`}>
+                                      <span className={`text-xs px-2.5 py-0.5 rounded font-bold border ${isCompleted ? "bg-green-500/20 text-green-300 border-green-500/40" : "bg-gray-800 text-green-400 border-gray-700"
+                                        }`}>
                                         {meal.meal_type_display}
                                       </span>
                                       <span className={`font-bold text-sm ${isCompleted ? "line-through text-gray-400" : "text-white"}`}>

@@ -9,6 +9,7 @@ import { PageHeader } from "../../components/ui/LayoutComponents";
 import Avatar from "../../components/ui/Avatar";
 import Badge from "../../components/ui/Badge";
 import Button from "../../components/ui/Button";
+import { deduplicateRequest } from "../../utils/requestDeduplication";
 
 const MyClients = () => {
   const [clients, setClients] = useState([]);
@@ -19,7 +20,10 @@ const MyClients = () => {
   const fetchMyClients = async () => {
     try {
       setIsLoading(true);
-      const res = await clientManagementApi.getTrainerMyClients();
+      const res = await deduplicateRequest(
+        'trainer-clients',
+        () => clientManagementApi.getTrainerMyClients()
+      );
       setClients(res.data || []);
     } catch (error) {
       toast.error("Failed to load your assigned clients.");

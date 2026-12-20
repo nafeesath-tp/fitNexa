@@ -461,13 +461,14 @@ class AdminRevenueAnalyticsAPIView(APIView):
             },
         }
 
-        # Failed & Refunded payments
-        failed_payments = tx_qs.filter(status=PaymentTransaction.Status.FAILED).aggregate(
-            count=Count("id"), amount=Sum("amount")
-        )
-        refunded_payments = tx_qs.filter(status=PaymentTransaction.Status.REFUNDED).aggregate(
-            count=Count("id"), amount=Sum("amount")
-        )
+        # Failed & Refunded payments (normalized to INR)
+        failed_qs = tx_qs.filter(status=PaymentTransaction.Status.FAILED)
+        failed_payments_count = failed_qs.count()
+        failed_payments_amount = sum_in_inr(failed_qs)
+
+        refunded_qs = tx_qs.filter(status=PaymentTransaction.Status.REFUNDED)
+        refunded_payments_count = refunded_qs.count()
+        refunded_payments_amount = refunded_revenue
 
         data = {
             "revenue": {
@@ -494,10 +495,10 @@ class AdminRevenueAnalyticsAPIView(APIView):
             },
             "payouts": payout_stats,
             "disruptions": {
-                "failed_payments_count": failed_payments["count"],
-                "failed_payments_amount": failed_payments["amount"] or Decimal("0.00"),
-                "refunds_count": refunded_payments["count"],
-                "refunds_amount": refunded_payments["amount"] or Decimal("0.00"),
+                "failed_payments_count": failed_payments_count,
+                "failed_payments_amount": failed_payments_amount,
+                "refunds_count": refunded_payments_count,
+                "refunds_amount": refunded_payments_amount,
             },
         }
         return Response({"success": True, "data": data}, status=status.HTTP_200_OK)

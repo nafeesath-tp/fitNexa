@@ -13,6 +13,7 @@ const Navbar = ({
   profileData = null, 
   onLogout,
   actions = null,
+  notificationSlot = null,
   transparent = false,
   borderless = false,
 }) => {
@@ -80,6 +81,8 @@ const Navbar = ({
               {actions}
             </div>
           )}
+
+          {notificationSlot}
           
           {onLogout && (
             <button 
@@ -102,7 +105,8 @@ const Navbar = ({
         </nav>
 
         {/* Mobile: right-side icons + hamburger */}
-        <div className="flex md:hidden items-center gap-3">
+        <div className="flex md:hidden items-center gap-2">
+          {notificationSlot}
           {profileData && (
             <Link to={profilePath} className="hover:opacity-80 transition-opacity">
               <Avatar image={profileData.image} name={profileData.name || 'User'} size="sm" />
