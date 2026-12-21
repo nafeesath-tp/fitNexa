@@ -19,8 +19,11 @@ SECRET_KEY = config("SECRET_KEY")
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = config("DEBUG", cast=bool)
 
-ALLOWED_HOSTS = ["127.0.0.1", "localhost", "0.0.0.0", "*"] if DEBUG else ["127.0.0.1", "localhost"]
-
+ALLOWED_HOSTS = [
+    "127.0.0.1",
+    "localhost",
+    "api.fitnexa.live",
+] if not DEBUG else ["127.0.0.1", "localhost", "0.0.0.0", "*"]
 CORS_ALLOWED_ORIGINS = [
     "http://localhost",
     "http://127.0.0.1",
@@ -29,6 +32,8 @@ CORS_ALLOWED_ORIGINS = [
     "http://localhost:5174",
     "http://127.0.0.1:5174",
     "http://localhost:3000",
+    "https://fitnexa.live",
+    "https://www.fitnexa.live",
 ]
 
 CORS_ALLOWED_ORIGIN_REGEXES = [
@@ -45,6 +50,8 @@ CSRF_TRUSTED_ORIGINS = [
     "http://127.0.0.1:5174",
     "http://localhost:8000",
     "http://127.0.0.1:8000",
+    "https://fitnexa.live",
+    "https://www.fitnexa.live",
 ]
 
 CORS_ALLOW_CREDENTIALS = True
@@ -252,8 +259,8 @@ SIMPLE_JWT = {
 SESSION_COOKIE_HTTPONLY = True
 CSRF_COOKIE_HTTPONLY = True
 
-SESSION_COOKIE_SECURE = False
-CSRF_COOKIE_SECURE = False
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE =not DEBUG
 
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"

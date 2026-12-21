@@ -1,6 +1,7 @@
 from rest_framework_simplejwt.authentication import JWTAuthentication
-from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+from rest_framework_simplejwt.exceptions import  TokenError
 from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.authentication import SessionAuthentication
 
 
 class CookieJWTAuthentication(JWTAuthentication):
@@ -33,5 +34,8 @@ class CookieJWTAuthentication(JWTAuthentication):
             # If the user no longer exists in the DB (e.g. DB reset) or is inactive,
             # treat as unauthenticated so public views and login can proceed cleanly.
             return None
+
+        # Enforce CSRF validation for authenticated cookie-based requests
+        SessionAuthentication().enforce_csrf(request)
 
         return (user, validated_token)

@@ -14,14 +14,25 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+from django.http import JsonResponse
+from django.middleware.csrf import get_token
+from django.views.decorators.csrf import ensure_csrf_cookie
+
+
 from django.contrib import admin
 from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
 
 from accounts.views import PublicSpecializationListAPIView
+@ensure_csrf_cookie
+def csrf_token_view(request):
+    return JsonResponse({
+        "csrfToken": get_token(request)
+    })
 
 urlpatterns = [
+    path('api/csrf/', csrf_token_view, name='csrf-token'),
     path('admin/', admin.site.urls),
     path('api/auth/', include('accounts.urls')),
     path('api/public/specializations/', PublicSpecializationListAPIView.as_view(), name="public-specializations"),

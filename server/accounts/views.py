@@ -3,6 +3,7 @@ from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.exceptions import ValidationError
+from django.conf import settings
 
 from .serializers import (
     SignupSerializer, VerifyOTPSerializer, ResendOTPSerializer, LoginSerializer,
@@ -194,7 +195,7 @@ class LoginAPIView(APIView):
                     value=result["access"],
                     httponly=True,
                     samesite="Lax",
-                    secure=False,       # Set True in production (HTTPS)
+                    secure=not settings.DEBUG,       # Set True in production (HTTPS)
                     max_age=60 * 30,    # 30 minutes
                 )
                 response.set_cookie(
@@ -202,7 +203,7 @@ class LoginAPIView(APIView):
                     value=result["refresh"],
                     httponly=True,
                     samesite="Lax",
-                    secure=False,              # Set True in production (HTTPS)
+                    secure=not settings.DEBUG,              # Set True in production (HTTPS)
                     max_age=60 * 60 * 24 * 7,  # 7 days
                 )
 
@@ -490,7 +491,7 @@ class TokenRefreshAPIView(APIView):
                 value=new_access,
                 httponly=True,
                 samesite="Lax",
-                secure=False,
+                secure=not settings.DEBUG,
                 max_age=60 * 30,  # 30 minutes
             )
             return response
@@ -584,11 +585,11 @@ class GoogleAuthAPIView(APIView):
                 )
                 response.set_cookie(
                     key="access_token", value=tokens["access"],
-                    httponly=True, samesite="Lax", secure=False, max_age=60 * 30,
+                    httponly=True, samesite="Lax", secure=not settings.DEBUG, max_age=60 * 30,
                 )
                 response.set_cookie(
                     key="refresh_token", value=tokens["refresh"],
-                    httponly=True, samesite="Lax", secure=False, max_age=60 * 60 * 24 * 7,
+                    httponly=True, samesite="Lax", secure=not settings.DEBUG, max_age=60 * 60 * 24 * 7,
                 )
                 return response
 
@@ -718,11 +719,11 @@ class GoogleSignupAPIView(APIView):
             )
             response.set_cookie(
                 key="access_token", value=tokens["access"],
-                httponly=True, samesite="Lax", secure=False, max_age=60 * 30,
+                httponly=True, samesite="Lax", secure=not settings.DEBUG, max_age=60 * 30,
             )
             response.set_cookie(
                 key="refresh_token", value=tokens["refresh"],
-                httponly=True, samesite="Lax", secure=False, max_age=60 * 60 * 24 * 7,
+                httponly=True, samesite="Lax", secure=not settings.DEBUG, max_age=60 * 60 * 24 * 7,
             )
             return response
 

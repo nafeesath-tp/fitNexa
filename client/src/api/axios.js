@@ -5,6 +5,9 @@ import axios from 'axios';
  * never produce duplicate `/api/api/...` paths.
  */
 const normalizeApiBaseUrl = (rawUrl) => {
+    let csrfToken = null;
+
+    const unsafeMethods = ['post', 'put', 'patch', 'delete'];
     if (!rawUrl) return '';
     return rawUrl.trim().replace(/\/+$/, '').replace(/\/api$/i, '');
 };
@@ -19,13 +22,26 @@ const api = axios.create({
     },
 });
 
-api.interceptors.request.use((config) => {
+api.interceptors.request.use(async (config) => {
     if (config.data instanceof FormData) {
         delete config.headers['Content-Type'];
     }
+
+    if (unsafeMethods.includes(config.method?.toLowerCase())) {
+        if (!csrfToken) {
+            const response = await axios.get('/api/csrf/', {
+                baseURL: api.defaults.baseURL,
+                withCredentials: true,
+            });
+
+            csrfToken = response.data.csrfToken;
+        }
+
+        config.headers['X-CSRFToken'] = csrfToken;
+    }
+
     return config;
 });
-
 // ─────────────────────────────────────────────────────────────────────────────
 // 401 Auto-refresh interceptor
 //
