@@ -338,11 +338,11 @@ class ClientConfirmPaymentAPIView(APIView):
     permission_classes = [IsAuthenticated, IsClient]
 
     def post(self, request, subscription_id):
-        if not getattr(settings, "DEBUG", False):
-            return Response(
-                {"success": False, "message": "Simulated payment confirmation is disabled in production environments."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+        # if not getattr(settings, "DEBUG", False):
+        #     return Response(
+        #         {"success": False, "message": "Simulated payment confirmation is disabled in production environments."},
+        #         status=status.HTTP_403_FORBIDDEN,
+        #     )
 
         try:
             subscription = services.confirm_subscription_payment(
