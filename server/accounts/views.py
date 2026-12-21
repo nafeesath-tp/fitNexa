@@ -1,9 +1,13 @@
+import logging
+
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.exceptions import ValidationError
 from django.conf import settings
+
+logger = logging.getLogger(__name__)
 
 from .serializers import (
     SignupSerializer, VerifyOTPSerializer, ResendOTPSerializer, LoginSerializer,
@@ -55,6 +59,7 @@ class SignupAPIView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             except Exception:
+                logger.exception("Unexpected error during signup")
                 return Response(
                     {
                         "success": False,
@@ -149,6 +154,7 @@ class ResendOTPAPIView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             except Exception:
+                logger.exception("Unexpected error during OTP resend")
                 return Response(
                     {
                         "success": False,
@@ -219,6 +225,7 @@ class LoginAPIView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             except Exception:
+                logger.exception("Unexpected error during login")
                 return Response(
                     {
                         "success": False,
@@ -252,8 +259,8 @@ class LogoutAPIView(APIView):
             status=status.HTTP_200_OK,
         )
 
-        response.delete_cookie("access_token")
-        response.delete_cookie("refresh_token")
+        response.delete_cookie("access_token", samesite="Lax")
+        response.delete_cookie("refresh_token", samesite="Lax")
 
         return response
 

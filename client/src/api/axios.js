@@ -1,13 +1,14 @@
 import axios from 'axios';
 
+const unsafeMethods = ['post', 'put', 'patch', 'delete'];
+let csrfToken = null;
+let csrfPromise = null;
+
 /**
  * Normalize VITE_API_BASE_URL so service calls starting with `/api/...`
  * never produce duplicate `/api/api/...` paths.
  */
 const normalizeApiBaseUrl = (rawUrl) => {
-    let csrfToken = null;
-
-    const unsafeMethods = ['post', 'put', 'patch', 'delete'];
     if (!rawUrl) return '';
     return rawUrl.trim().replace(/\/+$/, '').replace(/\/api$/i, '');
 };
@@ -22,22 +23,32 @@ const api = axios.create({
     },
 });
 
+const fetchCsrfToken = async (forceRefresh = false) => {
+    if (csrfToken && !forceRefresh) return csrfToken;
+    if (!csrfPromise) {
+        csrfPromise = axios
+            .get('/api/csrf/', {
+                baseURL: api.defaults.baseURL,
+                withCredentials: true,
+            })
+            .then((response) => {
+                csrfToken = response.data.csrfToken;
+                return csrfToken;
+            })
+            .finally(() => {
+                csrfPromise = null;
+            });
+    }
+    return csrfPromise;
+};
+
 api.interceptors.request.use(async (config) => {
     if (config.data instanceof FormData) {
         delete config.headers['Content-Type'];
     }
 
     if (unsafeMethods.includes(config.method?.toLowerCase())) {
-        if (!csrfToken) {
-            const response = await axios.get('/api/csrf/', {
-                baseURL: api.defaults.baseURL,
-                withCredentials: true,
-            });
-
-            csrfToken = response.data.csrfToken;
-        }
-
-        config.headers['X-CSRFToken'] = csrfToken;
+        config.headers['X-CSRFToken'] = await fetchCsrfToken();
     }
 
     return config;
@@ -72,6 +83,25 @@ api.interceptors.response.use(
 
     async (error) => {
         const originalRequest = error.config;
+
+        // Refresh cached CSRF token once if a CSRF validation failure occurs
+        const responseDetail = String(error.response?.data?.detail || '');
+        if (
+            originalRequest &&
+            error.response?.status === 403 &&
+            unsafeMethods.includes(originalRequest.method?.toLowerCase()) &&
+            responseDetail.toLowerCase().includes('csrf') &&
+            !originalRequest._csrfRetry
+        ) {
+            originalRequest._csrfRetry = true;
+            csrfToken = null;
+            try {
+                originalRequest.headers['X-CSRFToken'] = await fetchCsrfToken(true);
+                return api(originalRequest);
+            } catch (csrfError) {
+                return Promise.reject(csrfError);
+            }
+        }
 
         // Only intercept 401s that haven't already been retried,
         // and skip the refresh endpoint to avoid infinite loops.
