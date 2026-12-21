@@ -29,7 +29,7 @@ export default function CheckoutSuccess() {
         // using the sub_id passed in the URL. In production, this would be handled strictly by webhooks.
         if (subId) {
           useNotificationStore.getState().suppressToast('SUBSCRIPTION_ACTIVATED');
-          await subscriptionApi.confirmPayment(subId).catch(() => {
+          await subscriptionApi.confirmPayment(subId, sessionId).catch(() => {
             useNotificationStore.getState().clearSuppressedToast('SUBSCRIPTION_ACTIVATED');
           });
         }

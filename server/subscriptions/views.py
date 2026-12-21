@@ -330,24 +330,33 @@ class ClientConfirmPaymentAPIView(APIView):
     """
     POST /api/subscriptions/client/<subscription_id>/confirm/
 
-    Simulates payment confirmation locally without external Stripe webhook.
-    Strictly gated to local development/testing (DEBUG=True). Never allowed in production.
+    Verifies a completed Stripe Checkout session directly with Stripe (`session_id`),
+    or falls back to simulated local confirmation only when `DEBUG=True`.
 
     Permissions: IsClient
     """
     permission_classes = [IsAuthenticated, IsClient]
 
     def post(self, request, subscription_id):
-        # if not getattr(settings, "DEBUG", False):
-        #     return Response(
-        #         {"success": False, "message": "Simulated payment confirmation is disabled in production environments."},
-        #         status=status.HTTP_403_FORBIDDEN,
-        #     )
+        session_id = (request.data.get("session_id") or "").strip()
 
         try:
-            subscription = services.confirm_subscription_payment(
-                user=request.user, subscription_id=subscription_id
-            )
+            if session_id:
+                subscription = services.verify_and_confirm_stripe_session(
+                    user=request.user,
+                    subscription_id=subscription_id,
+                    session_id=session_id,
+                )
+            else:
+                if not getattr(settings, "DEBUG", False):
+                    return Response(
+                        {"success": False, "message": "Simulated payment confirmation is disabled in production environments."},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+                subscription = services.confirm_subscription_payment(
+                    user=request.user,
+                    subscription_id=subscription_id,
+                )
             return Response(
                 {
                     "success": True,
@@ -363,6 +372,7 @@ class ClientConfirmPaymentAPIView(APIView):
                     {"success": False, "message": "Confirmation failed.", "errors": e.detail},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+            logger.exception("Unexpected error confirming payment for subscription %s", subscription_id)
             return Response(
                 {"success": False, "message": "Something went wrong."},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,

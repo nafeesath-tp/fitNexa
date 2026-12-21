@@ -12,6 +12,8 @@ Payment integration:
 from decimal import Decimal
 from datetime import timedelta
 
+import stripe
+from django.conf import settings
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -238,6 +240,58 @@ def confirm_subscription_payment(user, subscription_id: int) -> ClientSubscripti
         payment_status=ClientSubscription.PaymentStatus.CANCELLED
     )
 
+    return subscription
+
+
+def verify_and_confirm_stripe_session(
+    user, subscription_id: int, session_id: str
+) -> ClientSubscription:
+    """
+    Verify a completed Stripe Checkout Session directly with Stripe's API
+    and activate the subscription idempotently (safe when webhook is delayed).
+    """
+    try:
+        subscription = ClientSubscription.objects.select_related("plan").get(
+            id=subscription_id, client=user
+        )
+    except ClientSubscription.DoesNotExist:
+        raise serializers.ValidationError({"detail": "Subscription not found."})
+
+    if subscription.payment_status == ClientSubscription.PaymentStatus.ACTIVE:
+        return subscription
+
+    if subscription.payment_status != ClientSubscription.PaymentStatus.PENDING:
+        raise serializers.ValidationError(
+            {"detail": f"Subscription is already {subscription.payment_status}."}
+        )
+
+    if subscription.stripe_session_id and subscription.stripe_session_id != session_id:
+        raise serializers.ValidationError(
+            {"detail": "Checkout session does not match this subscription."}
+        )
+
+    stripe.api_key = settings.STRIPE_SECRET_KEY
+    checkout_session = stripe.checkout.Session.retrieve(session_id)
+    session_payload = (
+        checkout_session.to_dict_recursive()
+        if hasattr(checkout_session, "to_dict_recursive")
+        else dict(checkout_session)
+    )
+
+    meta_sub_id = (session_payload.get("metadata") or {}).get("subscription_id")
+    ref_sub_id = session_payload.get("client_reference_id")
+    if str(subscription.id) not in {str(meta_sub_id or ""), str(ref_sub_id or "")}:
+        raise serializers.ValidationError(
+            {"detail": "Checkout session does not belong to this subscription."}
+        )
+
+    if session_payload.get("payment_status") != "paid":
+        raise serializers.ValidationError(
+            {"detail": "Payment has not completed on Stripe yet."}
+        )
+
+    handle_successful_payment(subscription.id, stripe_session=session_payload)
+    subscription.refresh_from_db()
     return subscription
 
 

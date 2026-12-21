@@ -17,9 +17,10 @@ export const subscriptionApi = {
     return res.data;
   },
 
-  /** POST /api/subscriptions/client/<id>/confirm/ — simulate Razorpay */
-  confirmPayment: async (subscriptionId) => {
-    const res = await api.post(`/api/subscriptions/client/${subscriptionId}/confirm/`);
+  /** POST /api/subscriptions/client/<id>/confirm/ */
+  confirmPayment: async (subscriptionId, sessionId = null) => {
+    const payload = sessionId ? { session_id: sessionId } : {};
+    const res = await api.post(`/api/subscriptions/client/${subscriptionId}/confirm/`, payload);
     return res.data;
   },
 
