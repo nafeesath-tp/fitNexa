@@ -341,11 +341,24 @@ class ClientConfirmPaymentAPIView(APIView):
         session_id = (request.data.get("session_id") or "").strip()
 
         try:
-            if session_id:
+            stored_sub = None
+            if not session_id:
+                stored_sub = (
+                    ClientSubscription.objects.filter(
+                        id=subscription_id, client=request.user
+                    )
+                    .only("id", "stripe_session_id")
+                    .first()
+                )
+            resolved_session_id = session_id or (
+                (stored_sub.stripe_session_id or "").strip() if stored_sub else ""
+            )
+
+            if resolved_session_id:
                 subscription = services.verify_and_confirm_stripe_session(
                     user=request.user,
                     subscription_id=subscription_id,
-                    session_id=session_id,
+                    session_id=resolved_session_id,
                 )
             else:
                 if not getattr(settings, "DEBUG", False):

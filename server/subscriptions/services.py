@@ -244,11 +244,12 @@ def confirm_subscription_payment(user, subscription_id: int) -> ClientSubscripti
 
 
 def verify_and_confirm_stripe_session(
-    user, subscription_id: int, session_id: str
+    user, subscription_id: int, session_id: str = ""
 ) -> ClientSubscription:
     """
     Verify a completed Stripe Checkout Session directly with Stripe's API
-    and activate the subscription idempotently (safe when webhook is delayed).
+    and activate the subscription idempotently (safe when webhook is delayed
+    or when an older client calls /confirm/ without session_id in the body).
     """
     try:
         subscription = ClientSubscription.objects.select_related("plan").get(
@@ -265,13 +266,28 @@ def verify_and_confirm_stripe_session(
             {"detail": f"Subscription is already {subscription.payment_status}."}
         )
 
-    if subscription.stripe_session_id and subscription.stripe_session_id != session_id:
+    provided_session_id = (session_id or "").strip()
+    stored_session_id = (subscription.stripe_session_id or "").strip()
+    resolved_session_id = provided_session_id or stored_session_id
+
+    if not resolved_session_id:
+        raise serializers.ValidationError(
+            {"detail": "No Stripe checkout session found for this subscription."}
+        )
+
+    if provided_session_id and stored_session_id and stored_session_id != provided_session_id:
         raise serializers.ValidationError(
             {"detail": "Checkout session does not match this subscription."}
         )
 
     stripe.api_key = settings.STRIPE_SECRET_KEY
-    checkout_session = stripe.checkout.Session.retrieve(session_id)
+    try:
+        checkout_session = stripe.checkout.Session.retrieve(resolved_session_id)
+    except stripe.error.InvalidRequestError:
+        raise serializers.ValidationError(
+            {"detail": "Invalid Stripe checkout session."}
+        )
+
     session_payload = (
         checkout_session.to_dict_recursive()
         if hasattr(checkout_session, "to_dict_recursive")

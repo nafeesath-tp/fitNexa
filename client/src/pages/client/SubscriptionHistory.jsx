@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { subscriptionApi } from '../../services/subscriptionApi';
 import { useSubscriptionStore } from '../../stores/subscriptionStore';
@@ -25,12 +25,7 @@ export default function SubscriptionHistory() {
   const [loading, setLoading] = useState(true);
   const [confirming, setConfirming] = useState(null);
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  const fetchData = async () => {
-    setLoading(true);
+  const fetchData = useCallback(async () => {
     try {
       const [currentRes, historyRes] = await Promise.all([
         subscriptionApi.getCurrent().catch(() => ({ success: false })),
@@ -44,7 +39,11 @@ export default function SubscriptionHistory() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [setCurrentSubscription, setHistory]);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
 
   const handleConfirm = async (sub) => {
     setConfirming(sub.id);
@@ -58,7 +57,11 @@ export default function SubscriptionHistory() {
         toast.error(res.message || 'Confirmation failed.');
       }
     } catch (err) {
-      toast.error(err.response?.data?.errors?.detail || 'Something went wrong.');
+      toast.error(
+        err.response?.data?.errors?.detail ||
+          err.response?.data?.message ||
+          'Something went wrong.'
+      );
     } finally {
       setConfirming(null);
     }
