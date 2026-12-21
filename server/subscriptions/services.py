@@ -243,6 +243,30 @@ def confirm_subscription_payment(user, subscription_id: int) -> ClientSubscripti
     return subscription
 
 
+def _normalize_stripe_value(value):
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if not isinstance(value, dict):
+        for attr in ("to_dict", "to_dict_recursive", "_to_dict_recursive"):
+            converter = getattr(value, attr, None)
+            if callable(converter):
+                value = converter()
+                break
+    if isinstance(value, dict):
+        return {k: _normalize_stripe_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_normalize_stripe_value(item) for item in value]
+    return value
+
+
+def stripe_object_to_dict(obj) -> dict:
+    """Convert a Stripe SDK object (v15+ StripeObject or dict) into a plain JSON-safe dict."""
+    if obj is None:
+        return {}
+    plain = _normalize_stripe_value(obj)
+    return plain if isinstance(plain, dict) else dict(plain)
+
+
 def verify_and_confirm_stripe_session(
     user, subscription_id: int, session_id: str = ""
 ) -> ClientSubscription:
@@ -288,11 +312,7 @@ def verify_and_confirm_stripe_session(
             {"detail": "Invalid Stripe checkout session."}
         )
 
-    session_payload = (
-        checkout_session.to_dict_recursive()
-        if hasattr(checkout_session, "to_dict_recursive")
-        else dict(checkout_session)
-    )
+    session_payload = stripe_object_to_dict(checkout_session)
 
     meta_sub_id = (session_payload.get("metadata") or {}).get("subscription_id")
     ref_sub_id = session_payload.get("client_reference_id")
@@ -311,7 +331,7 @@ def verify_and_confirm_stripe_session(
     return subscription
 
 
-def handle_successful_payment(subscription_id: int, stripe_session: dict = None):
+def handle_successful_payment(subscription_id: int, stripe_session=None):
     """
     Called by the Stripe Webhook when checkout.session.completed fires.
 
@@ -325,10 +345,16 @@ def handle_successful_payment(subscription_id: int, stripe_session: dict = None)
         from payments.services import record_payment_transaction
         from payments.models import PaymentTransaction
 
-        session_id = (stripe_session or {}).get('id') or subscription.stripe_session_id or f"sub_{subscription.id}"
-        payment_intent = (stripe_session or {}).get('payment_intent', '')
+        session_data = stripe_object_to_dict(stripe_session)
+        session_id = session_data.get('id') or subscription.stripe_session_id or f"sub_{subscription.id}"
+        raw_payment_intent = session_data.get('payment_intent') or ''
+        payment_intent = (
+            raw_payment_intent.get('id', '')
+            if isinstance(raw_payment_intent, dict)
+            else str(raw_payment_intent)
+        )
         tx_currency = (
-            (stripe_session or {}).get('currency')
+            session_data.get('currency')
             or getattr(subscription, "currency", None)
             or "USD"
         ).upper()
@@ -346,7 +372,7 @@ def handle_successful_payment(subscription_id: int, stripe_session: dict = None)
             stripe_session_id=session_id,
             stripe_payment_intent_id=payment_intent,
             idempotency_key=f"STRIPE_CHECKOUT_{session_id}",
-            raw_response=stripe_session or {},
+            raw_response=session_data,
         )
 
         if subscription.payment_status == ClientSubscription.PaymentStatus.PENDING:

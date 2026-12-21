@@ -186,14 +186,18 @@ class StripeSessionVerificationTests(TestCase):
     @override_settings(DEBUG=False)
     @patch("subscriptions.services.stripe.checkout.Session.retrieve")
     def test_production_confirm_without_body_verifies_stored_stripe_session(self, mock_retrieve):
-        mock_retrieve.return_value = {
-            "id": "cs_live_paid_123",
-            "payment_status": "paid",
-            "payment_intent": "pi_live_123",
-            "currency": "usd",
-            "client_reference_id": str(self.subscription.id),
-            "metadata": {"subscription_id": str(self.subscription.id)},
-        }
+        mock_retrieve.return_value = stripe.checkout.Session.construct_from(
+            {
+                "id": "cs_live_paid_123",
+                "object": "checkout.session",
+                "payment_status": "paid",
+                "payment_intent": "pi_live_123",
+                "currency": "usd",
+                "client_reference_id": str(self.subscription.id),
+                "metadata": {"subscription_id": str(self.subscription.id)},
+            },
+            "sk_test_dummy",
+        )
 
         res = self.api_client.post(self.confirm_url, {}, format="json")
 
@@ -203,18 +207,25 @@ class StripeSessionVerificationTests(TestCase):
         self.assertEqual(
             self.subscription.payment_status, ClientSubscription.PaymentStatus.ACTIVE
         )
+        tx = PaymentTransaction.objects.get(subscription=self.subscription)
+        self.assertEqual(tx.status, PaymentTransaction.Status.SUCCESS)
+        self.assertEqual(tx.raw_response.get("id"), "cs_live_paid_123")
 
     @override_settings(DEBUG=False)
     @patch("subscriptions.services.stripe.checkout.Session.retrieve")
     def test_production_confirm_verifies_paid_stripe_session_idempotently(self, mock_retrieve):
-        mock_retrieve.return_value = {
-            "id": "cs_live_paid_123",
-            "payment_status": "paid",
-            "payment_intent": "pi_live_123",
-            "currency": "usd",
-            "client_reference_id": str(self.subscription.id),
-            "metadata": {"subscription_id": str(self.subscription.id)},
-        }
+        mock_retrieve.return_value = stripe.checkout.Session.construct_from(
+            {
+                "id": "cs_live_paid_123",
+                "object": "checkout.session",
+                "payment_status": "paid",
+                "payment_intent": None,
+                "currency": "usd",
+                "client_reference_id": str(self.subscription.id),
+                "metadata": {"subscription_id": str(self.subscription.id)},
+            },
+            "sk_test_dummy",
+        )
 
         res = self.api_client.post(
             self.confirm_url,
@@ -289,3 +300,41 @@ class StripeSessionVerificationTests(TestCase):
         self.assertEqual(
             self.subscription.payment_status, ClientSubscription.PaymentStatus.PENDING
         )
+
+    @patch("subscriptions.views.stripe.Webhook.construct_event")
+    def test_webhook_checkout_completed_handles_stripe_object(self, mock_construct_event):
+        mock_construct_event.return_value = stripe.Event.construct_from(
+            {
+                "id": "evt_live_123",
+                "object": "event",
+                "type": "checkout.session.completed",
+                "data": {
+                    "object": {
+                        "id": "cs_live_paid_123",
+                        "object": "checkout.session",
+                        "payment_status": "paid",
+                        "payment_intent": "pi_webhook_123",
+                        "currency": "usd",
+                        "metadata": {"subscription_id": str(self.subscription.id)},
+                    }
+                },
+            },
+            "sk_test_dummy",
+        )
+
+        webhook_client = APIClient()
+        res = webhook_client.post(
+            reverse("stripe-webhook"),
+            data=b"{}",
+            content_type="application/json",
+            HTTP_STRIPE_SIGNATURE="t=1,v1=sig",
+        )
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.subscription.refresh_from_db()
+        self.assertEqual(
+            self.subscription.payment_status, ClientSubscription.PaymentStatus.ACTIVE
+        )
+        tx = PaymentTransaction.objects.get(subscription=self.subscription)
+        self.assertEqual(tx.stripe_payment_intent_id, "pi_webhook_123")
+        self.assertEqual(tx.raw_response.get("id"), "cs_live_paid_123")

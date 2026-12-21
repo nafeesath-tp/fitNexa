@@ -470,13 +470,13 @@ class StripeWebhookAPIView(APIView):
             return Response(status=status.HTTP_400_BAD_REQUEST)
 
         if event['type'] == 'checkout.session.completed':
-            session = event['data']['object']
+            session = services.stripe_object_to_dict(event['data']['object'])
             # Verify payment_status is actually 'paid'
             if session.get('payment_status') != 'paid':
                 logger.warning(f"Checkout session {session.get('id')} completed with payment_status={session.get('payment_status')}, not activating.")
                 return Response(status=status.HTTP_200_OK)
 
-            sub_id = session.get('metadata', {}).get('subscription_id')
+            sub_id = (session.get('metadata') or {}).get('subscription_id')
             if not sub_id and session.get('id'):
                 from payments.models import PaymentTransaction
                 pt = PaymentTransaction.objects.filter(stripe_session_id=session.get('id')).first()
@@ -486,11 +486,11 @@ class StripeWebhookAPIView(APIView):
                 services.handle_successful_payment(sub_id, stripe_session=session)
 
         elif event['type'] == 'payment_intent.payment_failed':
-            obj = event['data']['object']
+            obj = services.stripe_object_to_dict(event['data']['object'])
             from django.db.models import Q
             from payments.models import PaymentTransaction
             from payments.services import handle_failed_payment_transaction
-            sub_id = obj.get('metadata', {}).get('subscription_id')
+            sub_id = (obj.get('metadata') or {}).get('subscription_id')
             if not sub_id and obj.get('id'):
                 pt = PaymentTransaction.objects.filter(
                     Q(stripe_payment_intent_id=obj.get('id')) | Q(stripe_session_id=obj.get('id'))
@@ -502,7 +502,7 @@ class StripeWebhookAPIView(APIView):
                     sub = ClientSubscription.objects.get(id=sub_id)
                     handle_failed_payment_transaction(
                         subscription=sub,
-                        reason=obj.get('last_payment_error', {}).get('message', 'Payment failed'),
+                        reason=(obj.get('last_payment_error') or {}).get('message', 'Payment failed'),
                         payment_gateway="STRIPE",
                         stripe_payment_intent_id=obj.get('id', ''),
                         raw_response=obj,
@@ -511,10 +511,10 @@ class StripeWebhookAPIView(APIView):
                     pass
 
         elif event['type'] == 'checkout.session.async_payment_failed':
-            obj = event['data']['object']
+            obj = services.stripe_object_to_dict(event['data']['object'])
             from payments.models import PaymentTransaction
             from payments.services import handle_failed_payment_transaction
-            sub_id = obj.get('metadata', {}).get('subscription_id')
+            sub_id = (obj.get('metadata') or {}).get('subscription_id')
             if not sub_id and obj.get('id'):
                 pt = PaymentTransaction.objects.filter(stripe_session_id=obj.get('id')).first()
                 if pt:
@@ -533,10 +533,10 @@ class StripeWebhookAPIView(APIView):
                     pass
 
         elif event['type'] == 'charge.refunded':
-            obj = event['data']['object']
+            obj = services.stripe_object_to_dict(event['data']['object'])
             from decimal import Decimal
             from payments.services import handle_refunded_payment_transaction
-            sub_id = obj.get('metadata', {}).get('subscription_id')
+            sub_id = (obj.get('metadata') or {}).get('subscription_id')
             if not sub_id and obj.get('payment_intent'):
                 from payments.models import PaymentTransaction
                 pt = PaymentTransaction.objects.filter(stripe_payment_intent_id=obj.get('payment_intent')).first()
@@ -547,7 +547,7 @@ class StripeWebhookAPIView(APIView):
                     sub = ClientSubscription.objects.get(id=sub_id)
                     raw_amount = obj.get('amount_refunded', 0)
                     amount_refunded = (Decimal(str(raw_amount)) / Decimal("100")).quantize(Decimal("0.01"))
-                    refunds_list = obj.get('refunds', {}).get('data', [])
+                    refunds_list = (obj.get('refunds') or {}).get('data', [])
                     refund_id = refunds_list[0].get('id') if refunds_list else obj.get('id', '')
                     handle_refunded_payment_transaction(
                         subscription=sub,
