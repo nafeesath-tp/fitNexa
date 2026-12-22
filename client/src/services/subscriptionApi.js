@@ -33,6 +33,15 @@ export const subscriptionApi = {
     return res.data;
   },
 
+  /** POST /api/subscriptions/client/<id>/resume-auto-renew/ */
+  resumeAutoRenew: async (subscriptionId = null) => {
+    const url = subscriptionId
+      ? `/api/subscriptions/client/${subscriptionId}/resume-auto-renew/`
+      : '/api/subscriptions/client/resume-auto-renew/';
+    const res = await api.post(url);
+    return res.data;
+  },
+
   /** GET /api/subscriptions/client/current/ */
   getCurrent: async () => {
     const res = await api.get('/api/subscriptions/client/current/');

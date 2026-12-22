@@ -416,29 +416,32 @@ class ClientConfirmPaymentAPIView(APIView):
             )
 
 
-class ClientCancelAutoRenewAPIView(APIView):
-    """
-    POST /api/subscriptions/client/<subscription_id>/cancel-auto-renew/
-    POST /api/subscriptions/client/cancel-auto-renew/
-
-    Turns off automatic renewal immediately on Stripe (`cancel_at_period_end=True`)
-    while keeping subscription access active until `expires_at`.
-
-    Permissions: IsClient
-    """
+class _BaseAutoRenewToggleAPIView(APIView):
     permission_classes = [IsAuthenticated, IsClient]
+    enable_auto_renew = False
 
     def post(self, request, subscription_id=None):
         try:
-            subscription, already_canceled = services.cancel_subscription_auto_renewal(
-                request.user,
-                subscription_id=subscription_id,
-            )
-            msg = (
-                "Auto-renewal is already turned off. Your subscription will remain active until expiry."
-                if already_canceled
-                else "Auto-renewal turned off. Your subscription will not renew and access continues until expiry."
-            )
+            if self.enable_auto_renew:
+                subscription, already_set = services.resume_subscription_auto_renewal(
+                    request.user,
+                    subscription_id=subscription_id,
+                )
+                msg = (
+                    "Auto-renewal is already turned on."
+                    if already_set
+                    else "Auto-renewal turned on. Your subscription will renew automatically."
+                )
+            else:
+                subscription, already_set = services.cancel_subscription_auto_renewal(
+                    request.user,
+                    subscription_id=subscription_id,
+                )
+                msg = (
+                    "Auto-renewal is already turned off. Your subscription will remain active until expiry."
+                    if already_set
+                    else "Auto-renewal turned off. Your subscription will not renew and access continues until expiry."
+                )
             return Response(
                 {
                     "success": True,
@@ -451,14 +454,24 @@ class ClientCancelAutoRenewAPIView(APIView):
             from rest_framework.exceptions import ValidationError
             if isinstance(e, ValidationError):
                 return Response(
-                    {"success": False, "message": "Cancellation failed.", "errors": e.detail},
+                    {"success": False, "message": "Request failed.", "errors": e.detail},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-            logger.exception("Unexpected error cancelling auto-renewal for subscription %s", subscription_id)
+            logger.exception("Unexpected error updating auto-renewal for subscription %s", subscription_id)
             return Response(
                 {"success": False, "message": "Something went wrong."},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+
+
+class ClientCancelAutoRenewAPIView(_BaseAutoRenewToggleAPIView):
+    """POST /api/subscriptions/client/<subscription_id>/cancel-auto-renew/"""
+    enable_auto_renew = False
+
+
+class ClientResumeAutoRenewAPIView(_BaseAutoRenewToggleAPIView):
+    """POST /api/subscriptions/client/<subscription_id>/resume-auto-renew/"""
+    enable_auto_renew = True
 
 
 class ClientCurrentSubscriptionAPIView(APIView):

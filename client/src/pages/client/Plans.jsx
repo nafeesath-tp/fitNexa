@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { subscriptionApi } from '../../services/subscriptionApi';
 import { useSubscriptionStore } from '../../stores/subscriptionStore';
 import toast from 'react-hot-toast';
-import { Check, Crown, Users, Zap, Loader2, ShieldCheck, X } from 'lucide-react';
+import { Check, Crown, Users, Loader2, ShieldCheck, X } from 'lucide-react';
+import MySubscriptionCard from '../../components/subscriptions/MySubscriptionCard';
 import { deduplicateRequest } from '../../utils/requestDeduplication';
 
 const formatUsd = (val) => {
@@ -59,6 +60,7 @@ export default function ClientPlans() {
   const [billing, setBilling] = useState('MONTHLY');
   const [loading, setLoading] = useState(true);
   const [selectedPlan, setSelectedPlan] = useState(null);
+  const [autoRenew, setAutoRenew] = useState(true);
   const [purchasing, setPurchasing] = useState(null); // plan id being purchased
 
   const fetchData = useCallback(async () => {
@@ -99,7 +101,7 @@ export default function ClientPlans() {
       const purchaseRes = await subscriptionApi.purchase({
         plan_id: plan.id,
         billing_cycle: billing,
-        auto_renew: true,
+        auto_renew: autoRenew,
       });
 
       if (!purchaseRes.success) {
@@ -152,6 +154,13 @@ export default function ClientPlans() {
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-12">
+      {/* Current My Subscription Card */}
+      {currentSubscription && (
+        <div className="max-w-2xl mx-auto mb-12">
+          <MySubscriptionCard subscription={currentSubscription} />
+        </div>
+      )}
+
       {/* Header */}
       <div className="text-center mb-10">
         <h1 className="text-4xl font-bold text-gray-100 mb-3">
@@ -160,27 +169,6 @@ export default function ClientPlans() {
         <p className="text-muted max-w-xl mx-auto">
           Select a plan that matches your fitness goals.
         </p>
-
-        {/* Current subscription banner */}
-        {currentSubscription && (
-          <div className="mt-5 inline-flex flex-wrap items-center justify-center gap-2 bg-primary/10 border border-primary/20 text-primary text-sm px-4 py-2 rounded-full">
-            <Zap className="w-4 h-4" />
-            <span>
-              Current plan: <strong>{currentSubscription.plan?.name}</strong>
-              {' · '}
-              {currentSubscription.cancel_at_period_end || !currentSubscription.auto_renew
-                ? `Active until ${new Date(currentSubscription.expires_at).toLocaleDateString()}`
-                : `Renews ${new Date(currentSubscription.expires_at).toLocaleDateString()}`}
-            </span>
-            <button
-              type="button"
-              onClick={() => navigate('/client/subscription-history')}
-              className="ml-1 underline underline-offset-2 font-semibold hover:text-white transition-colors"
-            >
-              Manage subscription
-            </button>
-          </div>
-        )}
       </div>
 
       {/* Billing toggle */}
@@ -294,7 +282,12 @@ export default function ClientPlans() {
               {/* CTA */}
               <button
                 type="button"
-                onClick={() => !isCurrent && setSelectedPlan(plan)}
+                onClick={() => {
+                  if (!isCurrent) {
+                    setAutoRenew(true);
+                    setSelectedPlan(plan);
+                  }
+                }}
                 disabled={isCurrent || purchasing === plan.id}
                 className={`w-full py-3 rounded-xl text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-2 ${isCurrent
                   ? 'bg-primary/10 text-primary border border-primary/20 cursor-default'
@@ -365,6 +358,22 @@ export default function ClientPlans() {
                     </div>
                   </>
                 )}
+                <div className="flex justify-between items-center pt-1">
+                  <span className="text-muted">Auto-renewal</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={autoRenew}
+                    onClick={() => setAutoRenew((prev) => !prev)}
+                    className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                      autoRenew
+                        ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                        : 'bg-gray-500/15 text-gray-300 border-gray-500/30'
+                    }`}
+                  >
+                    <span>{autoRenew ? 'ON' : 'OFF'}</span>
+                  </button>
+                </div>
                 <div className="flex justify-between items-baseline pt-3 border-t border-border/20">
                   <span className="font-semibold text-gray-100">Pay today</span>
                   <span className="text-2xl font-bold text-primary">${formatUsd(payToday)}</span>
@@ -374,7 +383,9 @@ export default function ClientPlans() {
               <p className="text-xs text-muted leading-relaxed flex items-start gap-2">
                 <ShieldCheck className="w-4 h-4 text-primary shrink-0 mt-0.5" />
                 <span>
-                  Your subscription automatically renews {isYearly ? 'yearly' : 'monthly'} unless you turn off auto-renewal.
+                  {autoRenew
+                    ? `Your subscription automatically renews ${isYearly ? 'yearly' : 'monthly'} unless you turn off auto-renewal.`
+                    : `Auto-renewal is turned off — you will keep full access for this ${isYearly ? 'year' : 'month'} and will not be charged again unless you turn it back on.`}
                 </span>
               </p>
 

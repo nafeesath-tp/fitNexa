@@ -568,6 +568,89 @@ class AutoRenewalCancellationTests(TestCase):
         self.assertEqual(second_res.status_code, status.HTTP_200_OK)
         mock_modify.assert_called_once()
 
+        # Client can turn auto-renewal back ON before expiry
+        mock_modify.return_value = stripe.Subscription.construct_from(
+            {
+                "id": "sub_live_cancel_123",
+                "object": "subscription",
+                "status": "active",
+                "cancel_at_period_end": False,
+                "current_period_end": period_end_ts,
+            },
+            "sk_test_dummy",
+        )
+        resume_url = reverse("client-resume-auto-renew", kwargs={"subscription_id": self.subscription.id})
+        resume_res = self.api_client.post(resume_url, {}, format="json")
+        self.assertEqual(resume_res.status_code, status.HTTP_200_OK)
+        mock_modify.assert_called_with("sub_live_cancel_123", cancel_at_period_end=False)
+        self.subscription.refresh_from_db()
+        self.assertTrue(self.subscription.auto_renew)
+        self.assertFalse(self.subscription.cancel_at_period_end)
+        self.assertIsNone(self.subscription.canceled_at)
+        self.assertEqual(resume_res.data["data"]["status_label"], "Active")
+
+    @patch("subscriptions.services.stripe.Subscription.cancel")
+    @patch("subscriptions.services.stripe.Subscription.modify")
+    @patch("subscriptions.services.stripe.Subscription.retrieve")
+    def test_checkout_defaults_auto_renew_on_and_respects_initial_off_choice(
+        self, mock_retrieve, mock_modify, mock_cancel
+    ):
+        from subscriptions.services import purchase_subscription, handle_successful_payment
+
+        period_end_ts = int((timezone.now() + timedelta(days=30)).timestamp())
+        mock_retrieve.return_value = stripe.Subscription.construct_from(
+            {
+                "id": "sub_init_choice_1",
+                "object": "subscription",
+                "status": "active",
+                "cancel_at_period_end": False,
+                "current_period_end": period_end_ts,
+            },
+            "sk_test_dummy",
+        )
+        mock_modify.return_value = stripe.Subscription.construct_from(
+            {
+                "id": "sub_init_choice_1",
+                "object": "subscription",
+                "status": "active",
+                "cancel_at_period_end": True,
+                "current_period_end": period_end_ts,
+            },
+            "sk_test_dummy",
+        )
+
+        group_plan = SubscriptionPlan.objects.create(
+            name=SubscriptionPlan.PlanName.GROUP,
+            price_monthly=Decimal("60.00"),
+            yearly_discount_percent=Decimal("16.67"),
+            price_yearly=Decimal("600.00"),
+            features=["Group training"],
+            is_active=True,
+        )
+        sub = purchase_subscription(
+            self.client_user,
+            plan_id=group_plan.id,
+            billing_cycle=ClientSubscription.BillingCycle.YEARLY,
+            auto_renew=False,
+        )
+        self.assertFalse(sub.auto_renew)
+
+        handle_successful_payment(
+            sub.id,
+            stripe_session={
+                "id": "cs_init_off_1",
+                "payment_status": "paid",
+                "subscription": "sub_init_choice_1",
+                "customer": "cus_init_choice_1",
+                "currency": "usd",
+            },
+        )
+        mock_modify.assert_called_once_with("sub_init_choice_1", cancel_at_period_end=True)
+        sub.refresh_from_db()
+        self.assertEqual(sub.payment_status, ClientSubscription.PaymentStatus.ACTIVE)
+        self.assertFalse(sub.auto_renew)
+        self.assertTrue(sub.cancel_at_period_end)
+
 
 class RecurringWebhookLifecycleTests(TestCase):
     def setUp(self):

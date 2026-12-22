@@ -486,15 +486,6 @@ def handle_successful_payment(
             subscription.stripe_customer_id = stripe_cust_id
             update_fields.append("stripe_customer_id")
 
-        if sub_data and "cancel_at_period_end" in sub_data:
-            cancel_flag = bool(sub_data.get("cancel_at_period_end"))
-            subscription.cancel_at_period_end = cancel_flag
-            subscription.auto_renew = not cancel_flag
-            update_fields.extend(["cancel_at_period_end", "auto_renew"])
-        elif stripe_sub_id and not subscription.cancel_at_period_end and not subscription.auto_renew:
-            subscription.auto_renew = True
-            update_fields.append("auto_renew")
-
         if update_fields:
             subscription.save(update_fields=[*update_fields, "updated_at"])
 
@@ -512,6 +503,38 @@ def handle_successful_payment(
         )
 
         if subscription.payment_status == ClientSubscription.PaymentStatus.PENDING:
+            if stripe_sub_id and not subscription.auto_renew and not bool(sub_data.get("cancel_at_period_end")):
+                try:
+                    stripe.api_key = settings.STRIPE_SECRET_KEY
+                    modified = stripe.Subscription.modify(
+                        stripe_sub_id, cancel_at_period_end=True
+                    )
+                    sub_data = stripe_object_to_dict(modified)
+                except Exception as exc:
+                    logger.warning(
+                        "Failed setting initial cancel_at_period_end for %s: %s",
+                        stripe_sub_id,
+                        exc,
+                    )
+                subscription.cancel_at_period_end = True
+                subscription.auto_renew = False
+                subscription.canceled_at = subscription.canceled_at or timezone.now()
+                subscription.save(
+                    update_fields=["cancel_at_period_end", "auto_renew", "canceled_at", "updated_at"]
+                )
+
+            if sub_data and "cancel_at_period_end" in sub_data:
+                cancel_flag = bool(sub_data.get("cancel_at_period_end"))
+                if subscription.cancel_at_period_end != cancel_flag or subscription.auto_renew != (not cancel_flag):
+                    subscription.cancel_at_period_end = cancel_flag
+                    subscription.auto_renew = not cancel_flag
+                    subscription.save(
+                        update_fields=["cancel_at_period_end", "auto_renew", "updated_at"]
+                    )
+            elif stripe_sub_id and not subscription.cancel_at_period_end and not subscription.auto_renew:
+                subscription.auto_renew = True
+                subscription.save(update_fields=["auto_renew", "updated_at"])
+
             period_end = _extract_subscription_period_end(sub_data)
             _activate_subscription(subscription, expires_at=period_end)
             _cancel_old_active_subscriptions(
@@ -523,14 +546,12 @@ def handle_successful_payment(
         pass
 
 
-def cancel_subscription_auto_renewal(
-    user, subscription_id: int | None = None
+def _set_subscription_auto_renewal(
+    user, subscription_id: int | None, *, enable: bool
 ) -> tuple[ClientSubscription, bool]:
     """
-    Turn off automatic renewal immediately using Stripe's `cancel_at_period_end=True`.
-
-    Access stays ACTIVE until the end of the current paid billing period (`expires_at`).
-    Returns `(subscription, already_canceled)`.
+    Shared helper to turn auto-renewal OFF (`cancel_at_period_end=True`) or
+    ON (`cancel_at_period_end=False`) while keeping access ACTIVE until expiry.
     """
     if subscription_id is not None:
         try:
@@ -551,11 +572,21 @@ def cancel_subscription_auto_renewal(
 
     if subscription.payment_status != ClientSubscription.PaymentStatus.ACTIVE:
         raise serializers.ValidationError(
-            {"detail": f"Cannot cancel auto-renewal for a {subscription.payment_status.lower()} subscription."}
+            {"detail": f"Cannot update auto-renewal for a {subscription.payment_status.lower()} subscription."}
         )
 
-    if subscription.cancel_at_period_end and not subscription.auto_renew:
+    if subscription.expires_at and subscription.expires_at <= timezone.now():
+        raise serializers.ValidationError({"detail": "This subscription has already expired."})
+
+    if enable and subscription.auto_renew and not subscription.cancel_at_period_end:
         return subscription, True
+    if not enable and subscription.cancel_at_period_end and not subscription.auto_renew:
+        return subscription, True
+
+    if enable and not subscription.stripe_subscription_id and not getattr(settings, "DEBUG", False):
+        raise serializers.ValidationError(
+            {"detail": "This subscription is not linked to a recurring Stripe subscription. Please subscribe to a plan to enable auto-renewal."}
+        )
 
     period_end = None
     if subscription.stripe_subscription_id:
@@ -563,24 +594,39 @@ def cancel_subscription_auto_renewal(
         try:
             updated_sub = stripe.Subscription.modify(
                 subscription.stripe_subscription_id,
-                cancel_at_period_end=True,
+                cancel_at_period_end=not enable,
             )
             sub_data = stripe_object_to_dict(updated_sub)
             period_end = _extract_subscription_period_end(sub_data)
         except stripe.error.InvalidRequestError as exc:
+            action = "enable" if enable else "cancel"
             raise serializers.ValidationError(
-                {"detail": str(exc.user_message or "Unable to cancel auto-renewal on Stripe.")}
+                {"detail": str(exc.user_message or f"Unable to {action} auto-renewal on Stripe.")}
             )
 
-    subscription.cancel_at_period_end = True
-    subscription.auto_renew = False
-    subscription.canceled_at = subscription.canceled_at or timezone.now()
+    subscription.cancel_at_period_end = not enable
+    subscription.auto_renew = enable
+    subscription.canceled_at = None if enable else (subscription.canceled_at or timezone.now())
     update_fields = ["cancel_at_period_end", "auto_renew", "canceled_at", "updated_at"]
     if period_end:
         subscription.expires_at = period_end
         update_fields.append("expires_at")
     subscription.save(update_fields=update_fields)
     return subscription, False
+
+
+def cancel_subscription_auto_renewal(
+    user, subscription_id: int | None = None
+) -> tuple[ClientSubscription, bool]:
+    """Turn off automatic renewal immediately via `cancel_at_period_end=True`."""
+    return _set_subscription_auto_renewal(user, subscription_id, enable=False)
+
+
+def resume_subscription_auto_renewal(
+    user, subscription_id: int | None = None
+) -> tuple[ClientSubscription, bool]:
+    """Turn automatic renewal back ON via `cancel_at_period_end=False`."""
+    return _set_subscription_auto_renewal(user, subscription_id, enable=True)
 
 
 def _find_subscription_for_stripe_event(
