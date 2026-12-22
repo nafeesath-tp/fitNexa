@@ -30,6 +30,8 @@ class Notification(models.Model):
         AI_DIET_GENERATED = "AI_DIET_GENERATED", "AI diet generated"
         TRAINER_MESSAGE = "TRAINER_MESSAGE", "Trainer sent message"
         SUBSCRIPTION_ACTIVATED = "SUBSCRIPTION_ACTIVATED", "Subscription activated"
+        SUBSCRIPTION_RENEWED = "SUBSCRIPTION_RENEWED", "Subscription renewed"
+        SUBSCRIPTION_PAYMENT_FAILED = "SUBSCRIPTION_PAYMENT_FAILED", "Subscription payment failed"
         SESSION_REMINDER = "SESSION_REMINDER", "Session reminder"
         TRAINER_ASSIGNED = "TRAINER_ASSIGNED", "Admin assigned trainer"
 

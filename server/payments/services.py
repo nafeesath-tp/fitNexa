@@ -201,9 +201,17 @@ def handle_refunded_payment_transaction(
 
 # ── Credit Allocation & Expiration Engine ────────────────────────────────────
 
+def _period_key_prefix(subscription: ClientSubscription, cycle_number: int | None = None) -> str:
+    cycle = cycle_number if cycle_number is not None else (getattr(subscription, "renewal_count", 0) + 1)
+    if cycle <= 1:
+        return f"SUB_{subscription.id}"
+    return f"SUB_{subscription.id}_CYCLE_{cycle}"
+
+
 def allocate_subscription_credits(
     subscription: ClientSubscription,
     period_number: int = 1,
+    cycle_number: int | None = None,
 ) -> SubscriptionCreditLedger | None:
     """
     Allocates credits to ClientProfile for a specific 28-day period.
@@ -212,11 +220,12 @@ def allocate_subscription_credits(
 
     Guarantees:
     - Atomic update of ClientProfile balance and SubscriptionCreditLedger.
-    - Idempotency key `SUB_{subscription.id}_PERIOD_{period_number}_GRANT` ensures
-      no period can EVER be credited twice, even with concurrent webhook events.
+    - Idempotency key `SUB_{subscription.id}_PERIOD_{period_number}_GRANT` (or cycle-prefixed
+      for recurring renewals) ensures no period can EVER be credited twice.
     """
     plan_name = subscription.plan.name.upper()
-    idempotency_key = f"SUB_{subscription.id}_PERIOD_{period_number}_GRANT"
+    prefix = _period_key_prefix(subscription, cycle_number=cycle_number)
+    idempotency_key = f"{prefix}_PERIOD_{period_number}_GRANT"
 
     with transaction.atomic():
         # Fast exit if already granted for this period
@@ -263,6 +272,81 @@ def allocate_subscription_credits(
         )
         logger.info(f"Successfully allocated {credit_amount} {credit_type} credits to {subscription.client.email} for period #{period_number}.")
         return ledger
+
+
+def grant_renewal_cycle_credits(
+    subscription: ClientSubscription,
+    invoice_id: str,
+    cycle_number: int,
+) -> SubscriptionCreditLedger | None:
+    """
+    Expire any remaining unused credits from earlier cycles on this subscription,
+    then allocate fresh period #1 credits for the new recurring billing cycle.
+    """
+    plan_name = subscription.plan.name.upper()
+    if plan_name not in ("PREMIUM", "GROUP"):
+        return None
+
+    now = timezone.now()
+    with transaction.atomic():
+        try:
+            profile = ClientProfile.objects.select_for_update().get(user=subscription.client)
+        except ClientProfile.DoesNotExist:
+            profile = ClientProfile.objects.create(user=subscription.client)
+
+        expire_key = f"SUB_{subscription.id}_INVOICE_{invoice_id}_EXPIRE_PREV"
+        if not SubscriptionCreditLedger.objects.filter(idempotency_key=expire_key).exists():
+            total_alloc = SubscriptionCreditLedger.objects.filter(
+                subscription=subscription,
+                action=SubscriptionCreditLedger.Action.ALLOCATED,
+            ).aggregate(sum=Sum("amount"))["sum"] or 0
+            total_restored = SubscriptionCreditLedger.objects.filter(
+                subscription=subscription,
+                action=SubscriptionCreditLedger.Action.RESTORED,
+            ).aggregate(sum=Sum("amount"))["sum"] or 0
+            total_consumed = abs(SubscriptionCreditLedger.objects.filter(
+                subscription=subscription,
+                action=SubscriptionCreditLedger.Action.CONSUMED,
+            ).aggregate(sum=Sum("amount"))["sum"] or 0)
+            total_expired_so_far = abs(SubscriptionCreditLedger.objects.filter(
+                subscription=subscription,
+                action=SubscriptionCreditLedger.Action.EXPIRED,
+            ).aggregate(sum=Sum("amount"))["sum"] or 0)
+
+            net_remaining = max(0, (total_alloc + total_restored) - total_consumed - total_expired_so_far)
+            if net_remaining > 0:
+                if plan_name == "PREMIUM":
+                    deduct = min(net_remaining, profile.session_credits)
+                    profile.session_credits -= deduct
+                    profile.save(update_fields=["session_credits"])
+                    bal = profile.session_credits
+                    ctype = SubscriptionCreditLedger.CreditType.PERSONAL_TRAINING
+                else:
+                    deduct = min(net_remaining, profile.group_session_credits)
+                    profile.group_session_credits -= deduct
+                    profile.save(update_fields=["group_session_credits"])
+                    bal = profile.group_session_credits
+                    ctype = SubscriptionCreditLedger.CreditType.GROUP_WORKOUT
+
+                if deduct > 0:
+                    SubscriptionCreditLedger.objects.create(
+                        client=subscription.client,
+                        subscription=subscription,
+                        credit_type=ctype,
+                        action=SubscriptionCreditLedger.Action.EXPIRED,
+                        amount=-deduct,
+                        period_number=1,
+                        balance_after=bal,
+                        reason=f"Expired {deduct} unused credits before recurring renewal cycle #{cycle_number}",
+                        idempotency_key=expire_key,
+                        created_at=now,
+                    )
+
+        return allocate_subscription_credits(
+            subscription,
+            period_number=1,
+            cycle_number=cycle_number,
+        )
 
 
 def expire_unused_period_credits(client: User, subscription: ClientSubscription = None) -> int:
@@ -481,17 +565,20 @@ def check_and_allocate_period_credits(client: User, subscription: ClientSubscrip
     # First run expiration on ended periods
     expire_unused_period_credits(client, subscription)
 
-    elapsed_days = (now - subscription.started_at).days
+    cycle_anchor = getattr(subscription, "cycle_started_at", None) or subscription.started_at
+    elapsed_days = max(0, (now - cycle_anchor).days)
     is_yearly = (subscription.billing_cycle == ClientSubscription.BillingCycle.YEARLY)
+    cycle_number = getattr(subscription, "renewal_count", 0) + 1
+    prefix = _period_key_prefix(subscription, cycle_number=cycle_number)
 
     max_periods = 13 if is_yearly else 1
     current_period = min(max_periods, max(1, (elapsed_days // DAYS_PER_CREDIT_PERIOD) + 1))
 
     allocated_count = 0
     for p in range(1, current_period + 1):
-        idempotency_key = f"SUB_{subscription.id}_PERIOD_{p}_GRANT"
+        idempotency_key = f"{prefix}_PERIOD_{p}_GRANT"
         if not SubscriptionCreditLedger.objects.filter(idempotency_key=idempotency_key).exists():
-            res = allocate_subscription_credits(subscription, period_number=p)
+            res = allocate_subscription_credits(subscription, period_number=p, cycle_number=cycle_number)
             if res:
                 allocated_count += res.amount
 

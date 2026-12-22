@@ -139,11 +139,13 @@ export default function Dashboard() {
               <span>👋</span>
             </div>
             {currentSubscription && (
-              <div className="inline-flex items-center space-x-2 bg-blue-500/10 text-blue-400 text-xs font-bold px-3 py-1.5 rounded-lg border border-blue-500/20 uppercase">
+              <div className="inline-flex flex-wrap items-center gap-2 bg-blue-500/10 text-blue-400 text-xs font-bold px-3 py-1.5 rounded-lg border border-blue-500/20 uppercase">
                 <span>PLAN: {currentSubscription.plan?.name || 'FREE'}</span>
                 {currentSubscription.expires_at && currentSubscription.plan?.name !== 'FREE' && (
-                  <span className="opacity-80 ml-2 border-l border-blue-500/30 pl-2 normal-case">
-                    Expires: {new Date(currentSubscription.expires_at).toLocaleDateString()}
+                  <span className="opacity-80 border-l border-blue-500/30 pl-2 normal-case">
+                    {currentSubscription.cancel_at_period_end || !currentSubscription.auto_renew
+                      ? `Active until ${new Date(currentSubscription.expires_at).toLocaleDateString()} (Will not renew)`
+                      : `Renews ${new Date(currentSubscription.expires_at).toLocaleDateString()}`}
                   </span>
                 )}
               </div>

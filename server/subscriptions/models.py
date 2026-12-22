@@ -1,3 +1,4 @@
+from decimal import Decimal
 from django.db import models
 from django.conf import settings
 from django.utils import timezone
@@ -5,7 +6,7 @@ from django.utils import timezone
 
 class SubscriptionPlan(models.Model):
     """
-    The three tiers FitNexa offers: FREE, GROUP, PREMIUM.
+    The two paid tiers FitNexa offers: GROUP and PREMIUM.
 
     features is a JSON list of human-readable feature labels, e.g.
         ["Access Basic Training Videos", "Browse Trainers"]
@@ -28,14 +29,21 @@ class SubscriptionPlan(models.Model):
         max_digits=8,
         decimal_places=2,
         default=0,
-        help_text="Monthly price in INR (0 = free)",
+        help_text="Monthly price in USD (0 = free)",
+    )
+
+    yearly_discount_percent = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        help_text="Percentage discount applied to 12 monthly payments (0.00–100.00).",
     )
 
     price_yearly = models.DecimalField(
         max_digits=8,
         decimal_places=2,
         default=0,
-        help_text="Yearly price in INR (0 = free)",
+        help_text="Yearly price in USD (auto-calculated from monthly price and discount %)",
     )
 
     features = models.JSONField(
@@ -132,7 +140,45 @@ class ClientSubscription(models.Model):
         max_length=255,
         null=True,
         blank=True,
-        help_text="The Stripe Checkout session ID used to track payment.",
+        help_text="The Stripe Checkout session ID used to track initial payment.",
+    )
+
+    stripe_subscription_id = models.CharField(
+        max_length=255,
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text="The Stripe Subscription ID (sub_...) for recurring billing.",
+    )
+
+    stripe_customer_id = models.CharField(
+        max_length=255,
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text="The Stripe Customer ID (cus_...) for recurring billing.",
+    )
+
+    cancel_at_period_end = models.BooleanField(
+        default=False,
+        help_text="True when client disabled auto-renewal; access continues until expires_at.",
+    )
+
+    canceled_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Timestamp when client scheduled auto-renewal cancellation.",
+    )
+
+    renewal_count = models.PositiveIntegerField(
+        default=0,
+        help_text="Number of recurring renewals completed after initial activation.",
+    )
+
+    cycle_started_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Start timestamp of the current billing cycle.",
     )
 
     # These are set when payment is confirmed (status → ACTIVE)

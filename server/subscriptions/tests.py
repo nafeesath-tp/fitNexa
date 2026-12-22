@@ -1,3 +1,5 @@
+from datetime import timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -5,11 +7,13 @@ import stripe
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from client.models import ClientProfile
-from payments.models import PaymentTransaction
+from notifications.models import Notification
+from payments.models import PaymentTransaction, SubscriptionCreditLedger
 from subscriptions.models import ClientSubscription, SubscriptionPlan
 
 
@@ -338,3 +342,461 @@ class StripeSessionVerificationTests(TestCase):
         tx = PaymentTransaction.objects.get(subscription=self.subscription)
         self.assertEqual(tx.stripe_payment_intent_id, "pi_webhook_123")
         self.assertEqual(tx.raw_response.get("id"), "cs_live_paid_123")
+
+
+class AdminPlanDiscountTests(TestCase):
+    def setUp(self):
+        self.admin_user = User.objects.create_user(
+            email="admin-plans@example.com",
+            password="StrongPassword123!",
+            role=User.Role.ADMIN,
+            is_verified=True,
+            is_active=True,
+        )
+        self.api_client = APIClient()
+        self.api_client.force_authenticate(user=self.admin_user)
+        self.list_url = reverse("admin-plan-list-create")
+
+    def test_create_plan_auto_calculates_yearly_price_from_discount(self):
+        res = self.api_client.post(
+            self.list_url,
+            {
+                "name": "PREMIUM",
+                "price_monthly": "84.00",
+                "yearly_discount_percent": "16.67",
+                "features": ["Personal training", "AI workout and diet plans"],
+                "is_active": True,
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        data = res.data["data"]
+        self.assertEqual(Decimal(data["price_monthly"]), Decimal("84.00"))
+        self.assertEqual(Decimal(data["yearly_discount_percent"]), Decimal("16.67"))
+        self.assertEqual(Decimal(data["regular_yearly_price"]), Decimal("1008.00"))
+        self.assertEqual(Decimal(data["price_yearly"]), Decimal("839.97"))
+        self.assertEqual(Decimal(data["yearly_savings_amount"]), Decimal("168.03"))
+
+    def test_update_plan_recalculates_yearly_price_and_rejects_invalid_values(self):
+        plan = SubscriptionPlan.objects.create(
+            name=SubscriptionPlan.PlanName.GROUP,
+            price_monthly=Decimal("60.00"),
+            yearly_discount_percent=Decimal("16.67"),
+            price_yearly=Decimal("599.98"),
+            features=["Group workouts"],
+            is_active=True,
+        )
+        detail_url = reverse("admin-plan-detail", kwargs={"plan_id": plan.id})
+
+        update_res = self.api_client.patch(
+            detail_url,
+            {"price_monthly": "50.00", "yearly_discount_percent": "20.00"},
+            format="json",
+        )
+        self.assertEqual(update_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(Decimal(update_res.data["data"]["price_yearly"]), Decimal("480.00"))
+
+        neg_price_res = self.api_client.patch(
+            detail_url,
+            {"price_monthly": "-10.00"},
+            format="json",
+        )
+        self.assertEqual(neg_price_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        low_disc_res = self.api_client.patch(
+            detail_url,
+            {"yearly_discount_percent": "-5.00"},
+            format="json",
+        )
+        self.assertEqual(low_disc_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        high_disc_res = self.api_client.patch(
+            detail_url,
+            {"yearly_discount_percent": "120.00"},
+            format="json",
+        )
+        self.assertEqual(high_disc_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class RecurringCheckoutSessionTests(TestCase):
+    def setUp(self):
+        self.client_user = User.objects.create_user(
+            email="recurring-client@example.com",
+            password="StrongPassword123!",
+            role=User.Role.CLIENT,
+            is_verified=True,
+            is_active=True,
+        )
+        ClientProfile.objects.create(
+            user=self.client_user,
+            first_name="Recurring",
+            last_name="Client",
+        )
+        self.plan = SubscriptionPlan.objects.create(
+            name=SubscriptionPlan.PlanName.PREMIUM,
+            price_monthly=Decimal("84.00"),
+            yearly_discount_percent=Decimal("16.67"),
+            price_yearly=Decimal("840.00"),
+            features=["Personal Training", "AI Plans"],
+            is_active=True,
+        )
+        self.api_client = APIClient()
+        self.api_client.force_authenticate(user=self.client_user)
+
+    @patch("subscriptions.views.stripe.checkout.Session.create")
+    def test_monthly_and_yearly_sessions_use_subscription_mode_and_recurring_intervals(
+        self, mock_session_create
+    ):
+        mock_session_create.return_value = SimpleNamespace(
+            id="cs_sub_monthly_1",
+            url="https://checkout.stripe.com/pay/cs_sub_monthly_1",
+        )
+
+        res_monthly = self.api_client.post(
+            reverse("client-purchase"),
+            {"plan_id": self.plan.id, "billing_cycle": "MONTHLY"},
+            format="json",
+        )
+        self.assertEqual(res_monthly.status_code, status.HTTP_200_OK)
+        m_kwargs = mock_session_create.call_args.kwargs
+        self.assertEqual(m_kwargs["mode"], "subscription")
+        self.assertNotIn("payment_intent_data", m_kwargs)
+        self.assertEqual(m_kwargs["line_items"][0]["price_data"]["unit_amount"], 8400)
+        self.assertEqual(
+            m_kwargs["line_items"][0]["price_data"]["recurring"],
+            {"interval": "month"},
+        )
+        self.assertIn("subscription_data", m_kwargs)
+
+        mock_session_create.return_value = SimpleNamespace(
+            id="cs_sub_yearly_1",
+            url="https://checkout.stripe.com/pay/cs_sub_yearly_1",
+        )
+        res_yearly = self.api_client.post(
+            reverse("client-purchase"),
+            {"plan_id": self.plan.id, "billing_cycle": "YEARLY"},
+            format="json",
+        )
+        self.assertEqual(res_yearly.status_code, status.HTTP_200_OK)
+        y_kwargs = mock_session_create.call_args.kwargs
+        self.assertEqual(y_kwargs["mode"], "subscription")
+        self.assertEqual(y_kwargs["line_items"][0]["price_data"]["unit_amount"], 84000)
+        self.assertEqual(
+            y_kwargs["line_items"][0]["price_data"]["recurring"],
+            {"interval": "year"},
+        )
+
+
+class AutoRenewalCancellationTests(TestCase):
+    def setUp(self):
+        self.client_user = User.objects.create_user(
+            email="cancel-client@example.com",
+            password="StrongPassword123!",
+            role=User.Role.CLIENT,
+            is_verified=True,
+            is_active=True,
+        )
+        ClientProfile.objects.create(
+            user=self.client_user,
+            first_name="Cancel",
+            last_name="Client",
+        )
+        self.plan = SubscriptionPlan.objects.create(
+            name=SubscriptionPlan.PlanName.PREMIUM,
+            price_monthly=Decimal("84.00"),
+            yearly_discount_percent=Decimal("16.67"),
+            price_yearly=Decimal("840.00"),
+            features=["Personal Training"],
+            is_active=True,
+        )
+        self.now = timezone.now()
+        self.expires_at = self.now + timedelta(days=30)
+        self.subscription = ClientSubscription.objects.create(
+            client=self.client_user,
+            plan=self.plan,
+            billing_cycle=ClientSubscription.BillingCycle.MONTHLY,
+            payment_status=ClientSubscription.PaymentStatus.ACTIVE,
+            auto_renew=True,
+            cancel_at_period_end=False,
+            amount_paid=Decimal("84.00"),
+            currency="USD",
+            stripe_subscription_id="sub_live_cancel_123",
+            stripe_customer_id="cus_live_cancel_123",
+            started_at=self.now,
+            cycle_started_at=self.now,
+            expires_at=self.expires_at,
+        )
+        self.api_client = APIClient()
+        self.api_client.force_authenticate(user=self.client_user)
+
+    @patch("subscriptions.services.stripe.Subscription.modify")
+    def test_client_turns_off_auto_renewal_while_retaining_active_access(self, mock_modify):
+        period_end_ts = int(self.expires_at.timestamp())
+        mock_modify.return_value = stripe.Subscription.construct_from(
+            {
+                "id": "sub_live_cancel_123",
+                "object": "subscription",
+                "status": "active",
+                "cancel_at_period_end": True,
+                "current_period_end": period_end_ts,
+            },
+            "sk_test_dummy",
+        )
+
+        url = reverse("client-cancel-auto-renew", kwargs={"subscription_id": self.subscription.id})
+        res = self.api_client.post(url, {}, format="json")
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        mock_modify.assert_called_once_with("sub_live_cancel_123", cancel_at_period_end=True)
+
+        self.subscription.refresh_from_db()
+        self.assertEqual(self.subscription.payment_status, ClientSubscription.PaymentStatus.ACTIVE)
+        self.assertFalse(self.subscription.auto_renew)
+        self.assertTrue(self.subscription.cancel_at_period_end)
+        self.assertIsNotNone(self.subscription.canceled_at)
+        self.assertTrue(self.subscription.is_currently_active)
+        self.assertEqual(res.data["data"]["status_label"], "Active until expiry")
+
+        # Client still has active access via /current/ and /me/
+        cur_res = self.api_client.get(reverse("client-current"))
+        self.assertEqual(cur_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(cur_res.data["data"]["payment_status"], "ACTIVE")
+        self.assertTrue(cur_res.data["data"]["cancel_at_period_end"])
+
+        # Repeated cancellation stays idempotent without extra Stripe API call
+        second_res = self.api_client.post(url, {}, format="json")
+        self.assertEqual(second_res.status_code, status.HTTP_200_OK)
+        mock_modify.assert_called_once()
+
+
+class RecurringWebhookLifecycleTests(TestCase):
+    def setUp(self):
+        self.client_user = User.objects.create_user(
+            email="webhook-client@example.com",
+            password="StrongPassword123!",
+            role=User.Role.CLIENT,
+            is_verified=True,
+            is_active=True,
+        )
+        self.profile = ClientProfile.objects.create(
+            user=self.client_user,
+            first_name="Webhook",
+            last_name="Client",
+        )
+        self.plan = SubscriptionPlan.objects.create(
+            name=SubscriptionPlan.PlanName.PREMIUM,
+            price_monthly=Decimal("84.00"),
+            yearly_discount_percent=Decimal("16.67"),
+            price_yearly=Decimal("840.00"),
+            features=["Personal Training"],
+            is_active=True,
+        )
+        self.subscription = ClientSubscription.objects.create(
+            client=self.client_user,
+            plan=self.plan,
+            billing_cycle=ClientSubscription.BillingCycle.MONTHLY,
+            payment_status=ClientSubscription.PaymentStatus.PENDING,
+            auto_renew=True,
+            amount_paid=Decimal("84.00"),
+            currency="USD",
+            stripe_session_id="cs_sub_hook_1",
+        )
+        self.webhook_url = reverse("stripe-webhook")
+        self.webhook_client = APIClient()
+
+    def _post_event(self, event_payload):
+        with patch("subscriptions.views.stripe.Webhook.construct_event") as mock_construct:
+            mock_construct.return_value = stripe.Event.construct_from(event_payload, "sk_test_dummy")
+            return self.webhook_client.post(
+                self.webhook_url,
+                data=b"{}",
+                content_type="application/json",
+                HTTP_STRIPE_SIGNATURE="t=1,v1=sig",
+            )
+
+    @patch("subscriptions.services.stripe.Subscription.retrieve")
+    def test_checkout_renewal_failure_sync_and_deletion_lifecycle(self, mock_sub_retrieve):
+        first_end = int((timezone.now() + timedelta(days=30)).timestamp())
+        second_end = int((timezone.now() + timedelta(days=60)).timestamp())
+
+        mock_sub_retrieve.return_value = stripe.Subscription.construct_from(
+            {
+                "id": "sub_hook_123",
+                "object": "subscription",
+                "status": "active",
+                "customer": "cus_hook_123",
+                "cancel_at_period_end": False,
+                "current_period_end": first_end,
+            },
+            "sk_test_dummy",
+        )
+
+        # 1. checkout.session.completed activates initial subscription
+        res_checkout = self._post_event({
+            "id": "evt_1",
+            "object": "event",
+            "type": "checkout.session.completed",
+            "data": {
+                "object": {
+                    "id": "cs_sub_hook_1",
+                    "object": "checkout.session",
+                    "mode": "subscription",
+                    "payment_status": "paid",
+                    "subscription": "sub_hook_123",
+                    "customer": "cus_hook_123",
+                    "currency": "usd",
+                    "metadata": {"subscription_id": str(self.subscription.id)},
+                }
+            },
+        })
+        self.assertEqual(res_checkout.status_code, status.HTTP_200_OK)
+        self.subscription.refresh_from_db()
+        self.profile.refresh_from_db()
+        self.assertEqual(self.subscription.payment_status, ClientSubscription.PaymentStatus.ACTIVE)
+        self.assertEqual(self.subscription.stripe_subscription_id, "sub_hook_123")
+        self.assertEqual(self.subscription.stripe_customer_id, "cus_hook_123")
+        self.assertTrue(self.subscription.auto_renew)
+        self.assertEqual(self.profile.session_credits, 12)
+
+        # 2. Initial invoice.paid (subscription_create) must NOT duplicate payment or credits
+        res_init_inv = self._post_event({
+            "id": "evt_2",
+            "object": "event",
+            "type": "invoice.paid",
+            "data": {
+                "object": {
+                    "id": "in_init_1",
+                    "object": "invoice",
+                    "billing_reason": "subscription_create",
+                    "subscription": "sub_hook_123",
+                    "amount_paid": 8400,
+                    "currency": "usd",
+                    "lines": {"data": [{"period": {"end": first_end}}]},
+                }
+            },
+        })
+        self.assertEqual(res_init_inv.status_code, status.HTTP_200_OK)
+        self.assertEqual(PaymentTransaction.objects.filter(subscription=self.subscription).count(), 1)
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.session_credits, 12)
+
+        # 3. Renewal invoice.paid (subscription_cycle) extends access, expires unused credits, and grants fresh 12 credits idempotently
+        renewal_event = {
+            "id": "evt_3",
+            "object": "event",
+            "type": "invoice.paid",
+            "data": {
+                "object": {
+                    "id": "in_cycle_2",
+                    "object": "invoice",
+                    "billing_reason": "subscription_cycle",
+                    "subscription": "sub_hook_123",
+                    "amount_paid": 8400,
+                    "currency": "usd",
+                    "lines": {"data": [{"period": {"end": second_end}}]},
+                }
+            },
+        }
+        res_renew = self._post_event(renewal_event)
+        res_renew_dup = self._post_event(renewal_event)
+        self.assertEqual(res_renew.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_renew_dup.status_code, status.HTTP_200_OK)
+
+        self.subscription.refresh_from_db()
+        self.profile.refresh_from_db()
+        self.assertEqual(self.subscription.renewal_count, 1)
+        self.assertGreater(self.subscription.expires_at.timestamp(), first_end)
+        self.assertEqual(self.profile.session_credits, 12)
+        self.assertEqual(
+            PaymentTransaction.objects.filter(
+                subscription=self.subscription,
+                transaction_type=PaymentTransaction.TransactionType.SUBSCRIPTION_RENEWAL,
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            Notification.objects.filter(
+                recipient=self.client_user,
+                notification_type=Notification.NotificationType.SUBSCRIPTION_RENEWED,
+            ).count(),
+            1,
+        )
+
+        # 4. customer.subscription.updated syncs cancel_at_period_end while keeping ACTIVE
+        res_sync = self._post_event({
+            "id": "evt_4",
+            "object": "event",
+            "type": "customer.subscription.updated",
+            "data": {
+                "object": {
+                    "id": "sub_hook_123",
+                    "object": "subscription",
+                    "status": "active",
+                    "cancel_at_period_end": True,
+                    "current_period_end": second_end,
+                }
+            },
+        })
+        self.assertEqual(res_sync.status_code, status.HTTP_200_OK)
+        self.subscription.refresh_from_db()
+        self.assertEqual(self.subscription.payment_status, ClientSubscription.PaymentStatus.ACTIVE)
+        self.assertTrue(self.subscription.cancel_at_period_end)
+        self.assertFalse(self.subscription.auto_renew)
+
+        # 5. invoice.payment_failed records failure and notifies client once
+        fail_event = {
+            "id": "evt_5",
+            "object": "event",
+            "type": "invoice.payment_failed",
+            "data": {
+                "object": {
+                    "id": "in_fail_3",
+                    "object": "invoice",
+                    "subscription": "sub_hook_123",
+                    "last_finalization_error": {"message": "Card declined"},
+                }
+            },
+        }
+        self._post_event(fail_event)
+        self._post_event(fail_event)
+        self.assertEqual(
+            PaymentTransaction.objects.filter(
+                subscription=self.subscription,
+                status=PaymentTransaction.Status.FAILED,
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            Notification.objects.filter(
+                recipient=self.client_user,
+                notification_type=Notification.NotificationType.SUBSCRIPTION_PAYMENT_FAILED,
+            ).count(),
+            1,
+        )
+
+        # 6. customer.subscription.deleted marks ended (EXPIRED) and expires unused credits
+        res_deleted = self._post_event({
+            "id": "evt_6",
+            "object": "event",
+            "type": "customer.subscription.deleted",
+            "data": {
+                "object": {
+                    "id": "sub_hook_123",
+                    "object": "subscription",
+                    "status": "canceled",
+                    "cancel_at_period_end": True,
+                }
+            },
+        })
+        self.assertEqual(res_deleted.status_code, status.HTTP_200_OK)
+        self.subscription.refresh_from_db()
+        self.profile.refresh_from_db()
+        self.assertEqual(self.subscription.payment_status, ClientSubscription.PaymentStatus.EXPIRED)
+        self.assertFalse(self.subscription.auto_renew)
+        self.assertEqual(self.profile.session_credits, 0)
+        self.assertTrue(
+            SubscriptionCreditLedger.objects.filter(
+                subscription=self.subscription,
+                action=SubscriptionCreditLedger.Action.EXPIRED,
+            ).exists()
+        )

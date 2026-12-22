@@ -9,78 +9,172 @@ Payment integration:
   A simulated confirm endpoint (`confirm_subscription_payment`) is also available for testing.
 """
 
-from decimal import Decimal
-from datetime import timedelta
+from decimal import Decimal, ROUND_HALF_UP
+from datetime import datetime, timedelta, timezone as dt_timezone
+import logging
 
 import stripe
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
 from .models import SubscriptionPlan, ClientSubscription
 
+logger = logging.getLogger(__name__)
+
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
+def calculate_yearly_price(
+    price_monthly: Decimal,
+    yearly_discount_percent: Decimal = Decimal("0.00"),
+) -> Decimal:
+    """Calculate discounted annual price from monthly price and discount percentage."""
+    monthly = Decimal(str(price_monthly or 0))
+    discount = Decimal(str(yearly_discount_percent or 0))
+    regular_annual = (monthly * Decimal("12")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    yearly = (
+        regular_annual * (Decimal("100.00") - discount) / Decimal("100.00")
+    ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return max(yearly, Decimal("0.00"))
+
+
+def infer_yearly_discount_percent(
+    price_monthly: Decimal,
+    price_yearly: Decimal,
+) -> Decimal:
+    """Infer yearly discount % when only monthly and yearly prices are supplied."""
+    monthly = Decimal(str(price_monthly or 0))
+    yearly = Decimal(str(price_yearly or 0))
+    if monthly <= Decimal("0.00"):
+        return Decimal("0.00")
+    regular_annual = monthly * Decimal("12")
+    if yearly >= regular_annual:
+        return Decimal("0.00")
+    pct = ((regular_annual - yearly) / regular_annual * Decimal("100")).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    return min(Decimal("100.00"), max(Decimal("0.00"), pct))
+
+
+def _timestamp_to_aware_dt(ts):
+    if ts is None:
+        return None
+    try:
+        return datetime.fromtimestamp(int(ts), tz=dt_timezone.utc)
+    except (TypeError, ValueError, OSError):
+        return None
+
+
+def _extract_stripe_id(val) -> str:
+    if not val:
+        return ""
+    if isinstance(val, dict):
+        return str(val.get("id") or "")
+    return str(val)
+
+
+def _extract_subscription_period_end(sub_data: dict):
+    if not sub_data:
+        return None
+    ts = sub_data.get("current_period_end")
+    if not ts:
+        items = (sub_data.get("items") or {}).get("data") or []
+        if items and isinstance(items[0], dict):
+            ts = items[0].get("current_period_end")
+    return _timestamp_to_aware_dt(ts)
+
+
+def _extract_invoice_period_end(invoice_data: dict):
+    lines = (invoice_data.get("lines") or {}).get("data") or []
+    for line in reversed(lines):
+        if isinstance(line, dict):
+            end_ts = (line.get("period") or {}).get("end")
+            if end_ts:
+                return _timestamp_to_aware_dt(end_ts)
+    return _timestamp_to_aware_dt(invoice_data.get("period_end"))
+
+
+def _retrieve_stripe_subscription(stripe_sub_id: str) -> dict:
+    if not stripe_sub_id:
+        return {}
+    try:
+        stripe.api_key = settings.STRIPE_SECRET_KEY
+        return stripe_object_to_dict(stripe.Subscription.retrieve(stripe_sub_id))
+    except Exception as exc:
+        logger.debug("Could not retrieve Stripe subscription %s: %s", stripe_sub_id, exc)
+        return {}
+
+
 def _calculate_amount(plan: SubscriptionPlan, billing_cycle: str) -> Decimal:
-    """Return the correct price for the chosen billing cycle."""
+    """Return the correct recurring price for the chosen billing cycle."""
     if billing_cycle == ClientSubscription.BillingCycle.YEARLY:
         return plan.price_yearly
     return plan.price_monthly
 
 
-def _calculate_prorated_upgrade_amount(
-    existing_sub: ClientSubscription,
-    new_plan: SubscriptionPlan,
-    new_billing_cycle: str,
-) -> Decimal:
-    """
-    Calculate the prorated amount the client owes when upgrading plans.
-
-    Logic:
-        credit = (days_remaining / total_days) * amount_already_paid
-        charge  = new_plan_price - credit
-
-    If the result is negative (e.g. client overpaid), charge 0.
-    """
-    now = timezone.now()
-    new_price = _calculate_amount(new_plan, new_billing_cycle)
-
-    if not existing_sub or not existing_sub.expires_at or not existing_sub.started_at:
-        return new_price  # no proration possible — charge full price
-
-    total_seconds  = (existing_sub.expires_at - existing_sub.started_at).total_seconds()
-    remain_seconds = (existing_sub.expires_at - now).total_seconds()
-
-    if total_seconds <= 0 or remain_seconds <= 0:
-        return new_price  # already expired — charge full price
-
-    ratio  = Decimal(str(remain_seconds / total_seconds))
-    credit = (ratio * existing_sub.amount_paid).quantize(Decimal('0.01'))
-    charge = new_price - credit
-
-    return max(charge, Decimal('0.00'))
-
-
-def _calculate_expiry(billing_cycle: str) -> object:
-    """Return expiry datetime based on billing cycle (28 days for monthly, 364 days for yearly)."""
-    now = timezone.now()
+def _calculate_expiry(billing_cycle: str, from_dt=None):
+    """Fallback expiry calculation (28 days monthly, 364 days yearly) when Stripe period_end isn't present."""
+    now = from_dt or timezone.now()
     if billing_cycle == ClientSubscription.BillingCycle.YEARLY:
         return now + timedelta(days=364)
     return now + timedelta(days=28)
 
 
-def _activate_subscription(subscription: ClientSubscription) -> ClientSubscription:
+def _cancel_old_active_subscriptions(client, exclude_id: int, keep_stripe_sub_id: str = ""):
+    """Cancel previous active DB subscriptions and their old Stripe recurring schedules."""
+    old_subs = list(
+        ClientSubscription.objects.filter(
+            client=client,
+            payment_status=ClientSubscription.PaymentStatus.ACTIVE,
+        ).exclude(id=exclude_id)
+    )
+    if not old_subs:
+        return
+
+    now = timezone.now()
+    for old_sub in old_subs:
+        old_stripe_id = (old_sub.stripe_subscription_id or "").strip()
+        if old_stripe_id and old_stripe_id != keep_stripe_sub_id:
+            try:
+                stripe.api_key = settings.STRIPE_SECRET_KEY
+                stripe.Subscription.cancel(old_stripe_id)
+            except Exception as exc:
+                logger.warning("Failed cancelling superseded Stripe subscription %s: %s", old_stripe_id, exc)
+
+    ClientSubscription.objects.filter(id__in=[s.id for s in old_subs]).update(
+        payment_status=ClientSubscription.PaymentStatus.CANCELLED,
+        auto_renew=False,
+        canceled_at=now,
+    )
+
+
+def _activate_subscription(
+    subscription: ClientSubscription,
+    *,
+    expires_at=None,
+    started_at=None,
+) -> ClientSubscription:
     """
     Move a subscription from PENDING → ACTIVE.
-    Sets started_at and expires_at.
+    Sets started_at, cycle_started_at, and expires_at.
     Allocates initial 28-day period credits (12 PT or 16 Group) via payments service.
     """
-    now = timezone.now()
+    now = started_at or timezone.now()
     subscription.payment_status = ClientSubscription.PaymentStatus.ACTIVE
     subscription.started_at     = now
-    subscription.expires_at     = _calculate_expiry(subscription.billing_cycle)
-    subscription.save(update_fields=["payment_status", "started_at", "expires_at", "updated_at"])
+    subscription.cycle_started_at = now
+    subscription.expires_at     = expires_at or _calculate_expiry(subscription.billing_cycle, from_dt=now)
+    subscription.save(
+        update_fields=[
+            "payment_status",
+            "started_at",
+            "cycle_started_at",
+            "expires_at",
+            "updated_at",
+        ]
+    )
 
     # Allocate initial period credits atomically with idempotency protection
     from payments.services import allocate_subscription_credits
@@ -138,19 +232,16 @@ def get_all_subscriptions() -> list:
 
 # ── Client ────────────────────────────────────────────────────────────────────
 
-def purchase_subscription(user, plan_id: int, billing_cycle: str, auto_renew: bool, currency: str = "INR") -> ClientSubscription:
+def purchase_subscription(user, plan_id: int, billing_cycle: str, auto_renew: bool = True, currency: str = "USD") -> ClientSubscription:
     """
-    Create a ClientSubscription with payment_status=PENDING.
+    Create a ClientSubscription with payment_status=PENDING for Stripe recurring checkout.
 
     Business rules:
-    - Client cannot subscribe to the same plan they are already on.
+    - Client cannot subscribe to the same active plan they are already on.
     - If upgrading (different plan), the old ACTIVE subscription stays ACTIVE
-      until Stripe payment is confirmed — it is NOT cancelled here.
-      This prevents the client from losing access if they abandon the payment.
+      until Stripe payment is confirmed.
     - Any stale PENDING subscriptions (previous uncompleted attempts) are
       cancelled upfront to keep the DB clean.
-    - Prorated amount is calculated upfront based on the current ACTIVE sub.
-    - New subscription starts fresh (30 days / 365 days from activation date).
     """
     plan = SubscriptionPlan.objects.get(id=plan_id)
 
@@ -165,27 +256,33 @@ def purchase_subscription(user, plan_id: int, billing_cycle: str, auto_renew: bo
             {"detail": "You are already subscribed to this plan."}
         )
 
-    # Calculate prorated amount NOW (before cleaning up stale records)
-    if existing_active:
-        amount = _calculate_prorated_upgrade_amount(existing_active, plan, billing_cycle)
-    else:
-        amount = _calculate_amount(plan, billing_cycle)
+    amount = _calculate_amount(plan, billing_cycle)
 
     # Cancel any stale PENDING subscriptions (abandoned Stripe sessions)
-    # The old ACTIVE plan is intentionally left untouched until payment succeeds.
     ClientSubscription.objects.filter(
         client=user,
         payment_status=ClientSubscription.PaymentStatus.PENDING,
     ).update(payment_status=ClientSubscription.PaymentStatus.CANCELLED)
 
+    prior_customer_id = (
+        ClientSubscription.objects.filter(client=user)
+        .exclude(stripe_customer_id__isnull=True)
+        .exclude(stripe_customer_id="")
+        .order_by("-created_at")
+        .values_list("stripe_customer_id", flat=True)
+        .first()
+    )
+
     subscription = ClientSubscription.objects.create(
-        client        = user,
-        plan          = plan,
-        billing_cycle = billing_cycle,
-        payment_status= ClientSubscription.PaymentStatus.PENDING,
-        auto_renew    = auto_renew,
-        amount_paid   = amount,
-        currency      = (currency or "INR").upper(),
+        client             = user,
+        plan               = plan,
+        billing_cycle      = billing_cycle,
+        payment_status     = ClientSubscription.PaymentStatus.PENDING,
+        auto_renew         = auto_renew,
+        cancel_at_period_end = False,
+        amount_paid        = amount,
+        currency           = (currency or "USD").upper(),
+        stripe_customer_id = prior_customer_id,
     )
 
     return subscription
@@ -321,22 +418,38 @@ def verify_and_confirm_stripe_session(
             {"detail": "Checkout session does not belong to this subscription."}
         )
 
-    if session_payload.get("payment_status") != "paid":
+    paid_statuses = {"paid"} if subscription.amount_paid > Decimal("0.00") else {"paid", "no_payment_required"}
+    if session_payload.get("payment_status") not in paid_statuses:
         raise serializers.ValidationError(
             {"detail": "Payment has not completed on Stripe yet."}
         )
 
-    handle_successful_payment(subscription.id, stripe_session=session_payload)
+    stripe_sub_data = None
+    sub_obj_or_id = session_payload.get("subscription")
+    if isinstance(sub_obj_or_id, dict):
+        stripe_sub_data = sub_obj_or_id
+    elif sub_obj_or_id:
+        stripe_sub_data = _retrieve_stripe_subscription(str(sub_obj_or_id))
+
+    handle_successful_payment(
+        subscription.id,
+        stripe_session=session_payload,
+        stripe_subscription=stripe_sub_data,
+    )
     subscription.refresh_from_db()
     return subscription
 
 
-def handle_successful_payment(subscription_id: int, stripe_session=None):
+def handle_successful_payment(
+    subscription_id: int,
+    stripe_session=None,
+    stripe_subscription=None,
+):
     """
-    Called by the Stripe Webhook when checkout.session.completed fires.
+    Called by the Stripe Webhook (`checkout.session.completed`) or Checkout redirect verification.
 
-    Records PaymentTransaction with idempotency protection, activates the
-    new subscription (allocating credits), and cancels old active plans.
+    Records PaymentTransaction with idempotency protection, stores recurring Stripe IDs,
+    activates the new subscription (allocating credits), and cancels old active plans.
     """
     try:
         subscription = ClientSubscription.objects.select_related('client', 'plan').get(
@@ -346,21 +459,44 @@ def handle_successful_payment(subscription_id: int, stripe_session=None):
         from payments.models import PaymentTransaction
 
         session_data = stripe_object_to_dict(stripe_session)
+        sub_data = stripe_object_to_dict(stripe_subscription)
+
         session_id = session_data.get('id') or subscription.stripe_session_id or f"sub_{subscription.id}"
-        raw_payment_intent = session_data.get('payment_intent') or ''
-        payment_intent = (
-            raw_payment_intent.get('id', '')
-            if isinstance(raw_payment_intent, dict)
-            else str(raw_payment_intent)
-        )
+        payment_intent = _extract_stripe_id(session_data.get('payment_intent'))
+        stripe_sub_id = _extract_stripe_id(session_data.get('subscription')) or _extract_stripe_id(sub_data.get('id'))
+        stripe_cust_id = _extract_stripe_id(session_data.get('customer')) or _extract_stripe_id(sub_data.get('customer'))
+
+        if stripe_sub_id and not sub_data:
+            sub_data = _retrieve_stripe_subscription(stripe_sub_id)
+
         tx_currency = (
             session_data.get('currency')
             or getattr(subscription, "currency", None)
             or "USD"
         ).upper()
+
+        update_fields = []
         if tx_currency != subscription.currency:
             subscription.currency = tx_currency
-            subscription.save(update_fields=["currency", "updated_at"])
+            update_fields.append("currency")
+        if stripe_sub_id and subscription.stripe_subscription_id != stripe_sub_id:
+            subscription.stripe_subscription_id = stripe_sub_id
+            update_fields.append("stripe_subscription_id")
+        if stripe_cust_id and subscription.stripe_customer_id != stripe_cust_id:
+            subscription.stripe_customer_id = stripe_cust_id
+            update_fields.append("stripe_customer_id")
+
+        if sub_data and "cancel_at_period_end" in sub_data:
+            cancel_flag = bool(sub_data.get("cancel_at_period_end"))
+            subscription.cancel_at_period_end = cancel_flag
+            subscription.auto_renew = not cancel_flag
+            update_fields.extend(["cancel_at_period_end", "auto_renew"])
+        elif stripe_sub_id and not subscription.cancel_at_period_end and not subscription.auto_renew:
+            subscription.auto_renew = True
+            update_fields.append("auto_renew")
+
+        if update_fields:
+            subscription.save(update_fields=[*update_fields, "updated_at"])
 
         record_payment_transaction(
             subscription=subscription,
@@ -376,18 +512,387 @@ def handle_successful_payment(subscription_id: int, stripe_session=None):
         )
 
         if subscription.payment_status == ClientSubscription.PaymentStatus.PENDING:
-            # Step 1: Activate new subscription (allocates credits)
-            _activate_subscription(subscription)
-
-            # Step 2: Cancel the client's old ACTIVE subscription (if any)
-            ClientSubscription.objects.filter(
-                client=subscription.client,
-                payment_status=ClientSubscription.PaymentStatus.ACTIVE,
-            ).exclude(id=subscription.id).update(
-                payment_status=ClientSubscription.PaymentStatus.CANCELLED
+            period_end = _extract_subscription_period_end(sub_data)
+            _activate_subscription(subscription, expires_at=period_end)
+            _cancel_old_active_subscriptions(
+                subscription.client,
+                exclude_id=subscription.id,
+                keep_stripe_sub_id=stripe_sub_id,
             )
     except ClientSubscription.DoesNotExist:
         pass
+
+
+def cancel_subscription_auto_renewal(
+    user, subscription_id: int | None = None
+) -> tuple[ClientSubscription, bool]:
+    """
+    Turn off automatic renewal immediately using Stripe's `cancel_at_period_end=True`.
+
+    Access stays ACTIVE until the end of the current paid billing period (`expires_at`).
+    Returns `(subscription, already_canceled)`.
+    """
+    if subscription_id is not None:
+        try:
+            subscription = ClientSubscription.objects.select_related("plan").get(
+                id=subscription_id, client=user
+            )
+        except ClientSubscription.DoesNotExist:
+            raise serializers.ValidationError({"detail": "Subscription not found."})
+    else:
+        subscription = (
+            ClientSubscription.objects.select_related("plan")
+            .filter(client=user, payment_status=ClientSubscription.PaymentStatus.ACTIVE)
+            .order_by("-started_at")
+            .first()
+        )
+        if not subscription:
+            raise serializers.ValidationError({"detail": "No active subscription found."})
+
+    if subscription.payment_status != ClientSubscription.PaymentStatus.ACTIVE:
+        raise serializers.ValidationError(
+            {"detail": f"Cannot cancel auto-renewal for a {subscription.payment_status.lower()} subscription."}
+        )
+
+    if subscription.cancel_at_period_end and not subscription.auto_renew:
+        return subscription, True
+
+    period_end = None
+    if subscription.stripe_subscription_id:
+        stripe.api_key = settings.STRIPE_SECRET_KEY
+        try:
+            updated_sub = stripe.Subscription.modify(
+                subscription.stripe_subscription_id,
+                cancel_at_period_end=True,
+            )
+            sub_data = stripe_object_to_dict(updated_sub)
+            period_end = _extract_subscription_period_end(sub_data)
+        except stripe.error.InvalidRequestError as exc:
+            raise serializers.ValidationError(
+                {"detail": str(exc.user_message or "Unable to cancel auto-renewal on Stripe.")}
+            )
+
+    subscription.cancel_at_period_end = True
+    subscription.auto_renew = False
+    subscription.canceled_at = subscription.canceled_at or timezone.now()
+    update_fields = ["cancel_at_period_end", "auto_renew", "canceled_at", "updated_at"]
+    if period_end:
+        subscription.expires_at = period_end
+        update_fields.append("expires_at")
+    subscription.save(update_fields=update_fields)
+    return subscription, False
+
+
+def _find_subscription_for_stripe_event(
+    stripe_sub_id: str = "",
+    meta_sub_id: str = "",
+    stripe_session_id: str = "",
+) -> ClientSubscription | None:
+    if stripe_sub_id:
+        sub = (
+            ClientSubscription.objects.select_related("client", "plan")
+            .filter(stripe_subscription_id=stripe_sub_id)
+            .order_by("-created_at")
+            .first()
+        )
+        if sub:
+            return sub
+    if meta_sub_id:
+        sub = (
+            ClientSubscription.objects.select_related("client", "plan")
+            .filter(id=meta_sub_id)
+            .first()
+        )
+        if sub:
+            return sub
+    if stripe_session_id:
+        from payments.models import PaymentTransaction
+        pt = (
+            PaymentTransaction.objects.select_related("subscription", "subscription__client", "subscription__plan")
+            .filter(stripe_session_id=stripe_session_id)
+            .first()
+        )
+        if pt and pt.subscription:
+            return pt.subscription
+    return None
+
+
+def _extract_subscription_id_from_invoice(invoice_data: dict) -> tuple[str, str]:
+    stripe_sub_id = _extract_stripe_id(invoice_data.get("subscription"))
+    meta_sub_id = str((invoice_data.get("metadata") or {}).get("subscription_id") or "")
+
+    parent_details = (invoice_data.get("parent") or {}).get("subscription_details") or {}
+    if not stripe_sub_id:
+        stripe_sub_id = _extract_stripe_id(parent_details.get("subscription"))
+    if not meta_sub_id:
+        meta_sub_id = str((parent_details.get("metadata") or {}).get("subscription_id") or "")
+
+    if not meta_sub_id:
+        for line in (invoice_data.get("lines") or {}).get("data") or []:
+            if isinstance(line, dict):
+                line_meta = (line.get("metadata") or {}).get("subscription_id")
+                if line_meta:
+                    meta_sub_id = str(line_meta)
+                    break
+
+    return stripe_sub_id, meta_sub_id
+
+
+def handle_stripe_invoice_paid(invoice_obj) -> None:
+    """
+    Idempotently handle `invoice.paid`:
+    - For initial checkout (`subscription_create`): ensure period expiry is synced without duplicate payments.
+    - For recurring renewals (`subscription_cycle` / subsequent invoices): record SUBSCRIPTION_RENEWAL
+      transaction, extend `expires_at`, grant fresh cycle credits, and notify client.
+    """
+    invoice_data = stripe_object_to_dict(invoice_obj)
+    invoice_id = str(invoice_data.get("id") or "")
+    billing_reason = str(invoice_data.get("billing_reason") or "")
+    stripe_sub_id, meta_sub_id = _extract_subscription_id_from_invoice(invoice_data)
+    subscription = _find_subscription_for_stripe_event(stripe_sub_id, meta_sub_id)
+    if not subscription or not invoice_id:
+        return
+
+    period_end = _extract_invoice_period_end(invoice_data)
+
+    if billing_reason == "subscription_create":
+        if subscription.payment_status == ClientSubscription.PaymentStatus.PENDING:
+            handle_successful_payment(
+                subscription.id,
+                stripe_session={
+                    "id": subscription.stripe_session_id or f"inv_{invoice_id}",
+                    "currency": invoice_data.get("currency") or subscription.currency,
+                    "customer": invoice_data.get("customer") or subscription.stripe_customer_id,
+                    "subscription": stripe_sub_id or subscription.stripe_subscription_id,
+                },
+                stripe_subscription=(
+                    {"current_period_end": int(period_end.timestamp()), "cancel_at_period_end": False}
+                    if period_end
+                    else None
+                ),
+            )
+        elif period_end and (not subscription.expires_at or period_end > subscription.expires_at):
+            subscription.expires_at = period_end
+            subscription.save(update_fields=["expires_at", "updated_at"])
+        return
+
+    from payments.models import PaymentTransaction
+    from payments.services import record_payment_transaction, grant_renewal_cycle_credits
+
+    invoice_key = f"STRIPE_INVOICE_{invoice_id}"
+    with transaction.atomic():
+        locked_sub = (
+            ClientSubscription.objects.select_for_update()
+            .select_related("client", "plan")
+            .get(id=subscription.id)
+        )
+        if PaymentTransaction.objects.filter(
+            idempotency_key=invoice_key,
+            status=PaymentTransaction.Status.SUCCESS,
+        ).exists():
+            return
+
+        now = timezone.now()
+        raw_paid = invoice_data.get("amount_paid")
+        if raw_paid is not None:
+            paid_amount = (Decimal(str(raw_paid)) / Decimal("100")).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+        else:
+            paid_amount = locked_sub.amount_paid
+
+        tx_currency = (invoice_data.get("currency") or locked_sub.currency or "USD").upper()
+        next_expiry = period_end or _calculate_expiry(
+            locked_sub.billing_cycle,
+            from_dt=max(now, locked_sub.expires_at or now),
+        )
+
+        locked_sub.payment_status = ClientSubscription.PaymentStatus.ACTIVE
+        locked_sub.auto_renew = not bool(locked_sub.cancel_at_period_end)
+        locked_sub.expires_at = next_expiry
+        locked_sub.cycle_started_at = now
+        locked_sub.renewal_count += 1
+        locked_sub.amount_paid = paid_amount
+        locked_sub.currency = tx_currency
+        if stripe_sub_id and not locked_sub.stripe_subscription_id:
+            locked_sub.stripe_subscription_id = stripe_sub_id
+        locked_sub.save(
+            update_fields=[
+                "payment_status",
+                "auto_renew",
+                "expires_at",
+                "cycle_started_at",
+                "renewal_count",
+                "amount_paid",
+                "currency",
+                "stripe_subscription_id",
+                "updated_at",
+            ]
+        )
+
+        record_payment_transaction(
+            subscription=locked_sub,
+            amount=paid_amount,
+            currency=tx_currency,
+            transaction_type=PaymentTransaction.TransactionType.SUBSCRIPTION_RENEWAL,
+            status=PaymentTransaction.Status.SUCCESS,
+            payment_gateway="STRIPE",
+            stripe_session_id=locked_sub.stripe_session_id or invoice_id,
+            stripe_payment_intent_id=_extract_stripe_id(invoice_data.get("payment_intent")),
+            idempotency_key=invoice_key,
+            raw_response=invoice_data,
+        )
+
+        grant_renewal_cycle_credits(
+            locked_sub,
+            invoice_id=invoice_id,
+            cycle_number=locked_sub.renewal_count + 1,
+        )
+
+        from notifications.models import Notification
+        from notifications.services import create_notification
+        create_notification(
+            recipient=locked_sub.client,
+            notification_type=Notification.NotificationType.SUBSCRIPTION_RENEWED,
+            related_object_id=locked_sub.id,
+        )
+
+
+def handle_stripe_invoice_payment_failed(invoice_obj) -> None:
+    """Record renewal/invoice failure idempotently and notify the client."""
+    invoice_data = stripe_object_to_dict(invoice_obj)
+    invoice_id = str(invoice_data.get("id") or "")
+    stripe_sub_id, meta_sub_id = _extract_subscription_id_from_invoice(invoice_data)
+    subscription = _find_subscription_for_stripe_event(stripe_sub_id, meta_sub_id)
+    if not subscription:
+        return
+
+    from payments.models import PaymentTransaction
+    from payments.services import handle_failed_payment_transaction
+
+    tx_ref = invoice_id or stripe_sub_id or str(subscription.id)
+    fail_key = f"PAYMENT_FAIL_STRIPE_{tx_ref}"
+    already_recorded = PaymentTransaction.objects.filter(idempotency_key=fail_key).exists()
+
+    reason = (
+        (invoice_data.get("last_finalization_error") or {}).get("message")
+        or "Recurring subscription payment failed."
+    )
+
+    handle_failed_payment_transaction(
+        subscription=subscription,
+        reason=reason,
+        payment_gateway="STRIPE",
+        stripe_session_id=invoice_id or subscription.stripe_session_id or "",
+        stripe_payment_intent_id=_extract_stripe_id(invoice_data.get("payment_intent")),
+        raw_response=invoice_data,
+    )
+
+    if not already_recorded:
+        from notifications.models import Notification
+        from notifications.services import create_notification
+        create_notification(
+            recipient=subscription.client,
+            notification_type=Notification.NotificationType.SUBSCRIPTION_PAYMENT_FAILED,
+            related_object_id=subscription.id,
+        )
+
+
+def handle_stripe_subscription_updated(sub_obj) -> None:
+    """Sync `cancel_at_period_end`, `auto_renew`, period expiry, and Stripe status."""
+    sub_data = stripe_object_to_dict(sub_obj)
+    stripe_sub_id = _extract_stripe_id(sub_data.get("id"))
+    meta_sub_id = str((sub_data.get("metadata") or {}).get("subscription_id") or "")
+    subscription = _find_subscription_for_stripe_event(stripe_sub_id, meta_sub_id)
+    if not subscription:
+        return
+
+    stripe_status = str(sub_data.get("status") or "").lower()
+    cancel_flag = bool(sub_data.get("cancel_at_period_end", False))
+    period_end = _extract_subscription_period_end(sub_data)
+    canceled_ts = _timestamp_to_aware_dt(sub_data.get("canceled_at"))
+
+    update_fields = ["cancel_at_period_end", "auto_renew", "updated_at"]
+    subscription.cancel_at_period_end = cancel_flag
+
+    if cancel_flag and not subscription.canceled_at:
+        subscription.canceled_at = canceled_ts or timezone.now()
+        update_fields.append("canceled_at")
+    elif not cancel_flag and subscription.canceled_at and stripe_status in ("active", "trialing"):
+        subscription.canceled_at = None
+        update_fields.append("canceled_at")
+
+    if period_end:
+        subscription.expires_at = period_end
+        update_fields.append("expires_at")
+
+    if stripe_status in ("active", "trialing"):
+        subscription.payment_status = ClientSubscription.PaymentStatus.ACTIVE
+        subscription.auto_renew = not cancel_flag
+        update_fields.append("payment_status")
+    elif stripe_status == "canceled":
+        now = timezone.now()
+        ended_ts = _timestamp_to_aware_dt(sub_data.get("ended_at")) or now
+        subscription.auto_renew = False
+        subscription.payment_status = (
+            ClientSubscription.PaymentStatus.EXPIRED
+            if cancel_flag or subscription.cancel_at_period_end
+            else ClientSubscription.PaymentStatus.CANCELLED
+        )
+        if not subscription.expires_at or subscription.expires_at > now:
+            subscription.expires_at = min(ended_ts, now)
+            update_fields.append("expires_at")
+        update_fields.append("payment_status")
+    elif stripe_status == "unpaid":
+        subscription.auto_renew = False
+        subscription.payment_status = ClientSubscription.PaymentStatus.FAILED
+        update_fields.append("payment_status")
+    else:
+        subscription.auto_renew = False
+
+    subscription.save(update_fields=update_fields)
+
+    if subscription.payment_status in (
+        ClientSubscription.PaymentStatus.EXPIRED,
+        ClientSubscription.PaymentStatus.CANCELLED,
+    ):
+        from payments.services import expire_unused_period_credits
+        expire_unused_period_credits(subscription.client, subscription)
+
+
+def handle_stripe_subscription_deleted(sub_obj) -> None:
+    """Mark subscription ended when Stripe triggers `customer.subscription.deleted`."""
+    sub_data = stripe_object_to_dict(sub_obj)
+    stripe_sub_id = _extract_stripe_id(sub_data.get("id"))
+    meta_sub_id = str((sub_data.get("metadata") or {}).get("subscription_id") or "")
+    subscription = _find_subscription_for_stripe_event(stripe_sub_id, meta_sub_id)
+    if not subscription:
+        return
+
+    if subscription.payment_status in (
+        ClientSubscription.PaymentStatus.EXPIRED,
+        ClientSubscription.PaymentStatus.CANCELLED,
+    ):
+        return
+
+    now = timezone.now()
+    cancel_flag = bool(sub_data.get("cancel_at_period_end", subscription.cancel_at_period_end))
+    ended_dt = _timestamp_to_aware_dt(sub_data.get("ended_at")) or now
+    subscription.auto_renew = False
+    subscription.canceled_at = subscription.canceled_at or _timestamp_to_aware_dt(sub_data.get("canceled_at")) or now
+    subscription.payment_status = (
+        ClientSubscription.PaymentStatus.EXPIRED
+        if cancel_flag
+        else ClientSubscription.PaymentStatus.CANCELLED
+    )
+    if not subscription.expires_at or subscription.expires_at > now:
+        subscription.expires_at = min(ended_dt, now)
+    subscription.save(
+        update_fields=["auto_renew", "canceled_at", "payment_status", "expires_at", "updated_at"]
+    )
+
+    from payments.services import expire_unused_period_credits
+    expire_unused_period_credits(subscription.client, subscription)
 
 
 def get_current_subscription(user) -> ClientSubscription | None:

@@ -7,6 +7,7 @@ from .views import (
     AdminSubscriptionListAPIView,
     ClientCreateStripeSessionAPIView,
     ClientConfirmPaymentAPIView,
+    ClientCancelAutoRenewAPIView,
     ClientCurrentSubscriptionAPIView,
     ClientSubscriptionHistoryAPIView,
     StripeWebhookAPIView,
@@ -40,6 +41,12 @@ urlpatterns = [
 
     # POST /api/subscriptions/client/<subscription_id>/confirm/
     path("client/<int:subscription_id>/confirm/", ClientConfirmPaymentAPIView.as_view(), name="client-confirm"),
+
+    # POST /api/subscriptions/client/<subscription_id>/cancel-auto-renew/
+    path("client/<int:subscription_id>/cancel-auto-renew/", ClientCancelAutoRenewAPIView.as_view(), name="client-cancel-auto-renew"),
+
+    # POST /api/subscriptions/client/cancel-auto-renew/
+    path("client/cancel-auto-renew/", ClientCancelAutoRenewAPIView.as_view(), name="client-cancel-current-auto-renew"),
 
     # GET  /api/subscriptions/client/current/
     path("client/current/", ClientCurrentSubscriptionAPIView.as_view(), name="client-current"),

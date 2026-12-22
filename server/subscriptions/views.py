@@ -229,7 +229,8 @@ class ClientCreateStripeSessionAPIView(APIView):
 
     Body: { plan_id, billing_cycle, auto_renew }
 
-    Creates a Stripe Checkout Session for the selected plan.
+    Creates a recurring Stripe Checkout Session (`mode="subscription"`)
+    for the selected monthly or yearly plan.
     Permissions: IsClient
     """
     permission_classes = [IsAuthenticated, IsClient]
@@ -250,49 +251,72 @@ class ClientCreateStripeSessionAPIView(APIView):
                 currency      = "USD",
             )
 
-            # If FREE plan, it's already active
-            if subscription.payment_status == ClientSubscription.PaymentStatus.ACTIVE:
+            # If plan is $0 (or already ACTIVE), no Stripe payment is needed
+            if subscription.amount_paid <= 0:
+                if subscription.payment_status == ClientSubscription.PaymentStatus.PENDING:
+                    services._activate_subscription(subscription)
                 return Response(
                     {"success": True, "message": "Subscribed successfully!", "url": None},
                     status=status.HTTP_201_CREATED,
                 )
 
-            # Otherwise, create Stripe session
-            # Plans are priced in USD; always charge Stripe in USD.
-            # Admin finance dashboard converts USD → INR for display using exchange rate.
             stripe.api_key = settings.STRIPE_SECRET_KEY
-            stripe_currency = 'usd'
+            stripe_currency = "usd"
             frontend_base = _get_frontend_base_url(request)
-            checkout_session = stripe.checkout.Session.create(
-                payment_method_types=['card'],
-                line_items=[
+            interval = (
+                "year"
+                if subscription.billing_cycle == ClientSubscription.BillingCycle.YEARLY
+                else "month"
+            )
+            cycle_label = (
+                "Yearly"
+                if subscription.billing_cycle == ClientSubscription.BillingCycle.YEARLY
+                else "Monthly"
+            )
+
+            session_kwargs = {
+                "payment_method_types": ["card"],
+                "line_items": [
                     {
-                        'price_data': {
-                            'currency': stripe_currency,
-                            'unit_amount': int(subscription.amount_paid * 100),  # USD cents (e.g. $84 → 8400 cents)
-                            'product_data': {
-                                'name': f"FitNexa {subscription.plan.name} Plan",
+                        "price_data": {
+                            "currency": stripe_currency,
+                            "unit_amount": int(round(float(subscription.amount_paid) * 100)),
+                            "product_data": {
+                                "name": f"FitNexa {subscription.plan.name} Plan ({cycle_label})",
+                            },
+                            "recurring": {
+                                "interval": interval,
                             },
                         },
-                        'quantity': 1,
+                        "quantity": 1,
                     },
                 ],
-                mode='payment',
-                success_url=f"{frontend_base}/client/checkout/success?session_id={{CHECKOUT_SESSION_ID}}&sub_id={subscription.id}",
-                cancel_url=f"{frontend_base}/client/checkout/cancel",
-                client_reference_id=str(subscription.id),
-                metadata={
-                    'subscription_id': str(subscription.id),
+                "mode": "subscription",
+                "success_url": f"{frontend_base}/client/checkout/success?session_id={{CHECKOUT_SESSION_ID}}&sub_id={subscription.id}",
+                "cancel_url": f"{frontend_base}/client/checkout/cancel",
+                "client_reference_id": str(subscription.id),
+                "metadata": {
+                    "subscription_id": str(subscription.id),
                 },
-                payment_intent_data={
-                    'metadata': {
-                        'subscription_id': str(subscription.id),
+                "subscription_data": {
+                    "metadata": {
+                        "subscription_id": str(subscription.id),
+                        "user_id": str(request.user.id),
+                        "plan_name": subscription.plan.name,
+                        "billing_cycle": subscription.billing_cycle,
                     }
                 },
-            )
-            
+            }
+
+            if subscription.stripe_customer_id:
+                session_kwargs["customer"] = subscription.stripe_customer_id
+            elif getattr(request.user, "email", None):
+                session_kwargs["customer_email"] = request.user.email
+
+            checkout_session = stripe.checkout.Session.create(**session_kwargs)
+
             subscription.stripe_session_id = checkout_session.id
-            subscription.save(update_fields=['stripe_session_id', 'updated_at'])
+            subscription.save(update_fields=["stripe_session_id", "updated_at"])
 
             # Log pending payment transaction
             from payments.services import record_payment_transaction
@@ -392,6 +416,51 @@ class ClientConfirmPaymentAPIView(APIView):
             )
 
 
+class ClientCancelAutoRenewAPIView(APIView):
+    """
+    POST /api/subscriptions/client/<subscription_id>/cancel-auto-renew/
+    POST /api/subscriptions/client/cancel-auto-renew/
+
+    Turns off automatic renewal immediately on Stripe (`cancel_at_period_end=True`)
+    while keeping subscription access active until `expires_at`.
+
+    Permissions: IsClient
+    """
+    permission_classes = [IsAuthenticated, IsClient]
+
+    def post(self, request, subscription_id=None):
+        try:
+            subscription, already_canceled = services.cancel_subscription_auto_renewal(
+                request.user,
+                subscription_id=subscription_id,
+            )
+            msg = (
+                "Auto-renewal is already turned off. Your subscription will remain active until expiry."
+                if already_canceled
+                else "Auto-renewal turned off. Your subscription will not renew and access continues until expiry."
+            )
+            return Response(
+                {
+                    "success": True,
+                    "message": msg,
+                    "data": ClientSubscriptionSerializer(subscription).data,
+                },
+                status=status.HTTP_200_OK,
+            )
+        except Exception as e:
+            from rest_framework.exceptions import ValidationError
+            if isinstance(e, ValidationError):
+                return Response(
+                    {"success": False, "message": "Cancellation failed.", "errors": e.detail},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            logger.exception("Unexpected error cancelling auto-renewal for subscription %s", subscription_id)
+            return Response(
+                {"success": False, "message": "Something went wrong."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+
 class ClientCurrentSubscriptionAPIView(APIView):
     """
     GET /api/subscriptions/client/current/
@@ -471,12 +540,12 @@ class StripeWebhookAPIView(APIView):
 
         if event['type'] == 'checkout.session.completed':
             session = services.stripe_object_to_dict(event['data']['object'])
-            # Verify payment_status is actually 'paid'
-            if session.get('payment_status') != 'paid':
+            # Verify payment_status is paid (or no_payment_required for $0 coupon)
+            if session.get('payment_status') not in ('paid', 'no_payment_required'):
                 logger.warning(f"Checkout session {session.get('id')} completed with payment_status={session.get('payment_status')}, not activating.")
                 return Response(status=status.HTTP_200_OK)
 
-            sub_id = (session.get('metadata') or {}).get('subscription_id')
+            sub_id = (session.get('metadata') or {}).get('subscription_id') or session.get('client_reference_id')
             if not sub_id and session.get('id'):
                 from payments.models import PaymentTransaction
                 pt = PaymentTransaction.objects.filter(stripe_session_id=session.get('id')).first()
@@ -484,6 +553,18 @@ class StripeWebhookAPIView(APIView):
                     sub_id = pt.subscription_id
             if sub_id:
                 services.handle_successful_payment(sub_id, stripe_session=session)
+
+        elif event['type'] == 'invoice.paid':
+            services.handle_stripe_invoice_paid(event['data']['object'])
+
+        elif event['type'] == 'invoice.payment_failed':
+            services.handle_stripe_invoice_payment_failed(event['data']['object'])
+
+        elif event['type'] == 'customer.subscription.updated':
+            services.handle_stripe_subscription_updated(event['data']['object'])
+
+        elif event['type'] == 'customer.subscription.deleted':
+            services.handle_stripe_subscription_deleted(event['data']['object'])
 
         elif event['type'] == 'payment_intent.payment_failed':
             obj = services.stripe_object_to_dict(event['data']['object'])

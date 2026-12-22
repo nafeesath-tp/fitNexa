@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { subscriptionApi } from '../../services/subscriptionApi';
 import { useSubscriptionStore } from '../../stores/subscriptionStore';
 import toast from 'react-hot-toast';
@@ -16,9 +16,28 @@ const PLAN_ICONS = {
 const EMPTY_FORM = {
   name: 'GROUP',
   price_monthly: '',
-  price_yearly: '',
+  yearly_discount_percent: '0',
   features: [''],
   is_active: true,
+};
+
+const computeYearlyPreview = (priceMonthly, discountPercent) => {
+  const monthly = Number(priceMonthly);
+  const discount = Number(discountPercent);
+  const safeMonthly = Number.isFinite(monthly) && monthly >= 0 ? monthly : 0;
+  const safeDiscount = Number.isFinite(discount) ? Math.min(100, Math.max(0, discount)) : 0;
+  const regularAnnual = +(safeMonthly * 12).toFixed(2);
+  const yearlyPrice = +(regularAnnual * ((100 - safeDiscount) / 100)).toFixed(2);
+  const savings = +Math.max(0, regularAnnual - yearlyPrice).toFixed(2);
+  return { regularAnnual, discount: safeDiscount, yearlyPrice, savings };
+};
+
+const formatSubCurrency = (amount, currency = 'USD') => {
+  const symbol = (currency || 'USD').toUpperCase() === 'INR' ? '₹' : '$';
+  return `${symbol}${Number(amount || 0).toLocaleString(undefined, {
+    minimumFractionDigits: Number(amount) % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
 };
 
 export default function AdminSubscriptions() {
@@ -33,24 +52,26 @@ export default function AdminSubscriptions() {
 
   // ── Load data ──────────────────────────────────────────────────────────────
   useEffect(() => {
-    fetchData();
-  }, []);
-
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      const [plansRes, subsRes] = await Promise.all([
-        subscriptionApi.adminGetPlans(),
-        subscriptionApi.adminGetAllSubscriptions(),
-      ]);
-      if (plansRes.success) setPlans(plansRes.data);
-      if (subsRes.success) setAllSubs(subsRes.data);
-    } catch {
-      toast.error('Failed to load subscription data.');
-    } finally {
-      setLoading(false);
-    }
-  };
+    let active = true;
+    Promise.all([
+      subscriptionApi.adminGetPlans(),
+      subscriptionApi.adminGetAllSubscriptions(),
+    ])
+      .then(([plansRes, subsRes]) => {
+        if (!active) return;
+        if (plansRes.success) setPlans(plansRes.data);
+        if (subsRes.success) setAllSubs(subsRes.data);
+      })
+      .catch(() => {
+        if (active) toast.error('Failed to load subscription data.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [setPlans]);
 
   // ── Form helpers ───────────────────────────────────────────────────────────
   const openCreate = () => {
@@ -61,10 +82,16 @@ export default function AdminSubscriptions() {
 
   const openEdit = (plan) => {
     setEditingPlan(plan);
+    const monthly = Number(plan.price_monthly) || 0;
+    const regularAnnual = monthly * 12;
+    let discountPct = Number(plan.yearly_discount_percent ?? 0);
+    if (discountPct === 0 && regularAnnual > 0 && Number(plan.price_yearly) < regularAnnual) {
+      discountPct = +(((regularAnnual - Number(plan.price_yearly)) / regularAnnual) * 100).toFixed(2);
+    }
     setForm({
       name: plan.name,
       price_monthly: plan.price_monthly,
-      price_yearly: plan.price_yearly,
+      yearly_discount_percent: String(discountPct),
       features: plan.features.length ? plan.features : [''],
       is_active: plan.is_active,
     });
@@ -92,6 +119,18 @@ export default function AdminSubscriptions() {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    const monthlyNum = Number(form.price_monthly);
+    const discountNum = form.yearly_discount_percent === '' ? 0 : Number(form.yearly_discount_percent);
+
+    if (form.price_monthly === '' || Number.isNaN(monthlyNum) || monthlyNum < 0) {
+      toast.error('Monthly price must be 0 or greater.');
+      return;
+    }
+    if (Number.isNaN(discountNum) || discountNum < 0 || discountNum > 100) {
+      toast.error('Yearly discount must be between 0% and 100%.');
+      return;
+    }
+
     const cleanFeatures = form.features.filter((f) => f.trim());
     if (!cleanFeatures.length) {
       toast.error('Add at least one feature.');
@@ -101,8 +140,8 @@ export default function AdminSubscriptions() {
     try {
       const payload = {
         name: form.name,
-        price_monthly: Number(form.price_monthly) || 0,
-        price_yearly: Number(form.price_yearly) || 0,
+        price_monthly: +monthlyNum.toFixed(2),
+        yearly_discount_percent: +discountNum.toFixed(2),
         features: cleanFeatures,
         is_active: form.is_active,
       };
@@ -212,9 +251,16 @@ export default function AdminSubscriptions() {
                   </span>
                   <span className="text-[#a0b0a8] text-sm">/month</span>
                 </div>
-                <p className="text-[#a0b0a8] text-xs mt-0.5">
-                  ${Number(plan.price_yearly).toLocaleString()} / year
-                </p>
+                <div className="flex items-center gap-2 mt-0.5">
+                  <p className="text-[#a0b0a8] text-xs">
+                    ${Number(plan.price_yearly).toLocaleString()} / year
+                  </p>
+                  {Number(plan.yearly_discount_percent) > 0 && (
+                    <span className="text-[11px] bg-[#10b981]/15 text-[#10b981] border border-[#10b981]/30 px-2 py-0.5 rounded-full font-medium">
+                      {Number(plan.yearly_discount_percent)}% yearly discount
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Features */}
@@ -267,7 +313,7 @@ export default function AdminSubscriptions() {
             <table className="w-full min-w-[600px] text-sm">
               <thead className="bg-[#0c241c] border-y border-[#1a3a2e]">
                 <tr>
-                  {['Client', 'Plan', 'Cycle', 'Status', 'Amount', 'Expires'].map((h) => (
+                  {['Client', 'Plan', 'Cycle', 'Status', 'Auto-Renew', 'Amount', 'Expires'].map((h) => (
                     <th key={h} className="px-4 py-3 text-left text-[#88a599] font-medium text-xs uppercase tracking-wider">
                       {h}
                     </th>
@@ -277,7 +323,7 @@ export default function AdminSubscriptions() {
               <tbody className="divide-y divide-[#1a3a2e]">
                 {allSubscriptions.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-[#a0b0a8]">
+                    <td colSpan={7} className="px-4 py-8 text-center text-[#a0b0a8]">
                       No subscriptions yet.
                     </td>
                   </tr>
@@ -289,10 +335,15 @@ export default function AdminSubscriptions() {
                       <td className="px-4 py-3 text-[#a0b0a8] capitalize">{sub.billing_cycle.toLowerCase()}</td>
                       <td className="px-4 py-3">
                         <span className={`px-2 py-0.5 rounded-full text-xs border font-medium ${statusColors[sub.payment_status] || statusColors.CANCELLED}`}>
-                          {sub.payment_status}
+                          {sub.status_label || sub.payment_status}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-[#c0cfc8]">${Number(sub.amount_paid).toLocaleString()}</td>
+                      <td className="px-4 py-3">
+                        <span className={`text-xs font-medium ${sub.auto_renew && !sub.cancel_at_period_end ? 'text-[#10b981]' : 'text-[#a0b0a8]'}`}>
+                          {sub.auto_renew && !sub.cancel_at_period_end ? 'ON' : 'OFF'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-[#c0cfc8]">{formatSubCurrency(sub.amount_paid, sub.currency)}</td>
                       <td className="px-4 py-3 text-[#a0b0a8]">
                         {sub.expires_at ? new Date(sub.expires_at).toLocaleDateString() : '—'}
                       </td>
@@ -340,31 +391,64 @@ export default function AdminSubscriptions() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-[#88a599] uppercase tracking-wider mb-1.5">
-                    Monthly Price ($)
+                    Monthly Price (USD)
                   </label>
                   <input
                     type="number"
                     min="0"
+                    step="0.01"
                     value={form.price_monthly}
                     onChange={(e) => setForm({ ...form, price_monthly: e.target.value })}
                     className="w-full bg-[#0c241c] border border-[#1a3a2e] rounded-lg px-3 py-2.5 text-white text-sm focus:outline-none focus:border-[#10b981]"
-                    placeholder="0"
+                    placeholder="84"
+                    required
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-[#88a599] uppercase tracking-wider mb-1.5">
-                    Yearly Price ($)
+                    Yearly Discount (%)
                   </label>
                   <input
                     type="number"
                     min="0"
-                    value={form.price_yearly}
-                    onChange={(e) => setForm({ ...form, price_yearly: e.target.value })}
+                    max="100"
+                    step="0.01"
+                    value={form.yearly_discount_percent}
+                    onChange={(e) => setForm({ ...form, yearly_discount_percent: e.target.value })}
                     className="w-full bg-[#0c241c] border border-[#1a3a2e] rounded-lg px-3 py-2.5 text-white text-sm focus:outline-none focus:border-[#10b981]"
-                    placeholder="0"
+                    placeholder="16.67"
                   />
                 </div>
               </div>
+
+              {/* Live Yearly Pricing Preview */}
+              {(() => {
+                const preview = computeYearlyPreview(form.price_monthly, form.yearly_discount_percent);
+                return (
+                  <div className="rounded-xl bg-[#0c241c] border border-[#1a3a2e] p-4 space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[#88a599]">
+                      Yearly pricing preview
+                    </p>
+                    <div className="flex justify-between text-xs text-[#a0b0a8]">
+                      <span>Regular annual price (12 months)</span>
+                      <span>${preview.regularAnnual.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    </div>
+                    <div className="flex justify-between text-xs text-[#a0b0a8]">
+                      <span>Discount</span>
+                      <span className="text-[#10b981]">{preview.discount.toFixed(2)}%</span>
+                    </div>
+                    <div className="flex justify-between text-sm font-semibold text-white pt-1.5 border-t border-[#1a3a2e]">
+                      <span>Auto-calculated yearly price</span>
+                      <span>${preview.yearlyPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    </div>
+                    {preview.savings > 0 && (
+                      <p className="text-xs text-[#10b981]">
+                        Client saves ${preview.savings.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} per year.
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Features */}
               <div>

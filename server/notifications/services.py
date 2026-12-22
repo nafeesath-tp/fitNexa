@@ -114,6 +114,16 @@ NOTIFICATION_DEFINITIONS = {
         "Your subscription is now active.",
         "/client/plans",
     ),
+    NT.SUBSCRIPTION_RENEWED: (
+        "Subscription Renewed",
+        "Your subscription has renewed for the new billing period.",
+        "/client/subscription-history",
+    ),
+    NT.SUBSCRIPTION_PAYMENT_FAILED: (
+        "Subscription Payment Failed",
+        "We could not process your recurring subscription payment. Please update your payment details.",
+        "/client/subscription-history",
+    ),
     NT.SESSION_REMINDER: (
         "Session Reminder",
         "Your training session starts soon.",

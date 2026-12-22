@@ -10,7 +10,7 @@ export const subscriptionApi = {
 
   // ── Client ────────────────────────────────────────────────────────────────
   /** POST /api/subscriptions/client/create-stripe-session/ */
-  purchase: async ({ plan_id, billing_cycle, auto_renew = false }) => {
+  purchase: async ({ plan_id, billing_cycle, auto_renew = true }) => {
     const res = await api.post('/api/subscriptions/client/create-stripe-session/', {
       plan_id, billing_cycle, auto_renew,
     });
@@ -21,6 +21,15 @@ export const subscriptionApi = {
   confirmPayment: async (subscriptionId, sessionId = null) => {
     const payload = sessionId ? { session_id: sessionId } : {};
     const res = await api.post(`/api/subscriptions/client/${subscriptionId}/confirm/`, payload);
+    return res.data;
+  },
+
+  /** POST /api/subscriptions/client/<id>/cancel-auto-renew/ */
+  cancelAutoRenew: async (subscriptionId = null) => {
+    const url = subscriptionId
+      ? `/api/subscriptions/client/${subscriptionId}/cancel-auto-renew/`
+      : '/api/subscriptions/client/cancel-auto-renew/';
+    const res = await api.post(url);
     return res.data;
   },
 
