@@ -4,17 +4,17 @@ import { useSubscriptionStore } from '../../stores/subscriptionStore';
 import toast from 'react-hot-toast';
 import {
   Plus, Pencil, Check, X, ToggleLeft, ToggleRight,
-  Crown, Users, Star, Loader2, ChevronDown, ChevronUp, Trash2
+  Crown, Users, Loader2, ChevronDown, ChevronUp, Trash2
 } from 'lucide-react';
 
 const PLAN_ICONS = {
-  FREE:    { icon: Star,   color: 'text-gray-400',  bg: 'bg-gray-500/10',  border: 'border-gray-500/30'  },
-  GROUP:   { icon: Users,  color: 'text-blue-400',  bg: 'bg-blue-500/10',  border: 'border-blue-500/30'  },
-  PREMIUM: { icon: Crown,  color: 'text-yellow-400', bg: 'bg-yellow-500/10', border: 'border-yellow-500/30' },
+
+  GROUP: { icon: Users, color: 'text-blue-400', bg: 'bg-blue-500/10', border: 'border-blue-500/30' },
+  PREMIUM: { icon: Crown, color: 'text-yellow-400', bg: 'bg-yellow-500/10', border: 'border-yellow-500/30' },
 };
 
 const EMPTY_FORM = {
-  name: 'FREE',
+  name: 'GROUP',
   price_monthly: '',
   price_yearly: '',
   features: [''],
@@ -147,11 +147,11 @@ export default function AdminSubscriptions() {
 
   // ── Status badge ──────────────────────────────────────────────────────────
   const statusColors = {
-    ACTIVE:    'bg-green-500/15 text-green-400 border-green-500/30',
-    PENDING:   'bg-yellow-500/15 text-yellow-400 border-yellow-500/30',
+    ACTIVE: 'bg-green-500/15 text-green-400 border-green-500/30',
+    PENDING: 'bg-yellow-500/15 text-yellow-400 border-yellow-500/30',
     CANCELLED: 'bg-gray-500/15 text-gray-400 border-gray-500/30',
-    EXPIRED:   'bg-red-500/15 text-red-400 border-red-500/30',
-    FAILED:    'bg-red-500/15 text-red-400 border-red-500/30',
+    EXPIRED: 'bg-red-500/15 text-red-400 border-red-500/30',
+    FAILED: 'bg-red-500/15 text-red-400 border-red-500/30',
   };
 
   if (loading) {
@@ -169,7 +169,7 @@ export default function AdminSubscriptions() {
         <div>
           <h1 className="text-2xl font-bold text-white">Subscription Plans</h1>
           <p className="text-[#a0b0a8] text-sm mt-1">
-            Manage the three FitNexa subscription tiers
+            Manage the two FitNexa subscription plans
           </p>
         </div>
         <button
@@ -182,16 +182,15 @@ export default function AdminSubscriptions() {
       </div>
 
       {/* ── Plan Cards ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-6">
         {plans.map((plan) => {
-          const meta = PLAN_ICONS[plan.name] || PLAN_ICONS.FREE;
+          const meta = PLAN_ICONS[plan.name] || PLAN_ICONS.GROUP;
           const Icon = meta.icon;
           return (
             <div
               key={plan.id}
-              className={`relative rounded-2xl border ${meta.border} bg-[#112a21] p-6 flex flex-col gap-4 transition-all duration-200 hover:shadow-lg hover:shadow-black/20 ${
-                !plan.is_active ? 'opacity-50' : ''
-              }`}
+              className={`relative rounded-2xl border ${meta.border} bg-[#112a21] p-6 flex flex-col gap-4 transition-all duration-200 hover:shadow-lg hover:shadow-black/20 ${!plan.is_active ? 'opacity-50' : ''
+                }`}
             >
               {/* Badge */}
               {!plan.is_active && (
@@ -331,7 +330,7 @@ export default function AdminSubscriptions() {
                   disabled={!!editingPlan}
                   className="w-full bg-[#0c241c] border border-[#1a3a2e] rounded-lg px-3 py-2.5 text-white text-sm focus:outline-none focus:border-[#10b981] disabled:opacity-50"
                 >
-                  <option value="FREE">FREE</option>
+
                   <option value="GROUP">GROUP</option>
                   <option value="PREMIUM">PREMIUM</option>
                 </select>
@@ -408,14 +407,12 @@ export default function AdminSubscriptions() {
                 <button
                   type="button"
                   onClick={() => setForm({ ...form, is_active: !form.is_active })}
-                  className={`relative w-10 h-6 rounded-full transition-colors ${
-                    form.is_active ? 'bg-[#10b981]' : 'bg-gray-600'
-                  }`}
+                  className={`relative w-10 h-6 rounded-full transition-colors ${form.is_active ? 'bg-[#10b981]' : 'bg-gray-600'
+                    }`}
                 >
                   <span
-                    className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${
-                      form.is_active ? 'left-5' : 'left-1'
-                    }`}
+                    className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${form.is_active ? 'left-5' : 'left-1'
+                      }`}
                   />
                 </button>
                 <span className="text-sm text-[#c0cfc8]">
