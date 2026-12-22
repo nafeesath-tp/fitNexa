@@ -22,7 +22,7 @@ class SubscriptionPlan(models.Model):
     name = models.CharField(
         max_length=20,
         choices=PlanName.choices,
-        unique=True,
+        
     )
 
     price_monthly = models.DecimalField(
@@ -63,6 +63,14 @@ class SubscriptionPlan(models.Model):
         ordering = ["price_monthly"]
         verbose_name = "Subscription Plan"
         verbose_name_plural = "Subscription Plans"
+
+        constraints = [
+            models.UniqueConstraint(
+            fields=["name"],
+            condition=models.Q(is_active=True),
+            name="unique_active_subscription_plan_name",
+         )
+        ]
 
     def __str__(self):
         return f"{self.name} (${self.price_monthly}/mo)"

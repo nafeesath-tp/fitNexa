@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Loader2 } from 'lucide-react';
+import { Check } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { subscriptionApi } from '../../services/subscriptionApi';
 import { useSubscriptionStore } from '../../stores/subscriptionStore';
@@ -48,8 +48,8 @@ export default function MySubscriptionCard({ subscription }) {
     } catch (err) {
       toast.error(
         err.response?.data?.errors?.detail ||
-          err.response?.data?.message ||
-          'Failed to turn off auto-renewal.'
+        err.response?.data?.message ||
+        'Failed to turn off auto-renewal.'
       );
     } finally {
       setUpdatingAutoRenew(false);
@@ -70,8 +70,8 @@ export default function MySubscriptionCard({ subscription }) {
     } catch (err) {
       toast.error(
         err.response?.data?.errors?.detail ||
-          err.response?.data?.message ||
-          'Failed to turn on auto-renewal.'
+        err.response?.data?.message ||
+        'Failed to turn on auto-renewal.'
       );
     } finally {
       setUpdatingAutoRenew(false);
@@ -94,11 +94,10 @@ export default function MySubscriptionCard({ subscription }) {
         <div className="flex items-center justify-between gap-3">
           <span className="text-sm font-medium text-gray-300">My Subscription</span>
           <span
-            className={`px-3 py-0.5 rounded-full text-xs font-semibold border ${
-              isAutoRenewOn
-                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-            }`}
+            className={`px-3 py-0.5 rounded-full text-xs font-semibold border ${isAutoRenewOn
+              ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+              : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+              }`}
           >
             {isAutoRenewOn ? 'Active' : 'Active until expiry'}
           </span>
@@ -147,26 +146,22 @@ export default function MySubscriptionCard({ subscription }) {
               aria-label={isAutoRenewOn ? 'Turn off auto-renewal' : 'Turn on auto-renewal'}
               onClick={handleToggleSwitch}
               disabled={updatingAutoRenew || !isSwitchInteractive}
-              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
-                isAutoRenewOn
-                  ? 'bg-emerald-500 border-emerald-400'
-                  : 'bg-zinc-700 border-zinc-600'
-              } ${
-                updatingAutoRenew || !isSwitchInteractive
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${isAutoRenewOn
+                ? 'bg-emerald-500 border-emerald-400'
+                : 'bg-zinc-700 border-zinc-600'
+                } ${updatingAutoRenew || !isSwitchInteractive
                   ? 'opacity-50 cursor-not-allowed'
                   : 'cursor-pointer hover:brightness-110'
-              }`}
+                }`}
             >
               <span
-                className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
-                  isAutoRenewOn ? 'translate-x-6' : 'translate-x-1'
-                }`}
+                className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${isAutoRenewOn ? 'translate-x-6' : 'translate-x-1'
+                  }`}
               />
             </button>
             <span
-              className={`text-xs font-semibold ${
-                isAutoRenewOn ? 'text-emerald-400' : 'text-gray-300'
-              }`}
+              className={`text-xs font-semibold ${isAutoRenewOn ? 'text-emerald-400' : 'text-gray-300'
+                }`}
             >
               {isAutoRenewOn ? 'ON' : 'OFF'}
             </span>
@@ -189,52 +184,33 @@ export default function MySubscriptionCard({ subscription }) {
         </div>
       )}
 
-      {/* Manage subscription box */}
-      <div className="rounded-xl border border-border/25 bg-black/20 p-5 space-y-4">
+
+      {/* Subscription renewal information */}
+      <div className="rounded-xl border border-border/25 bg-black/20 p-5 space-y-2">
         {isAutoRenewOn ? (
           <>
-            <div className="space-y-1">
-              <h3 className="text-sm font-semibold text-gray-100">Manage subscription</h3>
-              <p className="text-xs text-muted leading-relaxed">
-                You can turn off automatic renewal at any time. Your benefits will continue until the current billing period ends.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleTurnOffAutoRenew}
-              disabled={updatingAutoRenew}
-              className="w-full py-2.5 px-4 rounded-xl border border-red-400/50 text-red-400 hover:bg-red-500/10 font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
-            >
-              {updatingAutoRenew && <Loader2 className="w-4 h-4 animate-spin" />}
-              Turn off auto-renewal
-            </button>
+            <h3 className="text-sm font-semibold text-emerald-400">
+              Your subscription will automatically renew.
+            </h3>
+            <p className="text-xs text-muted leading-relaxed">
+              Automatic renewal is enabled. You can switch it off anytime.
+              Your benefits will remain available until the current billing
+              period ends.
+            </p>
           </>
         ) : (
           <>
-            <div className="space-y-1.5">
-              <h3 className="text-sm font-semibold text-amber-300">
-                Your subscription will not renew.
-              </h3>
-              <p className="text-xs text-muted leading-relaxed">
-                {canResumeAutoRenew
-                  ? `Status: Active until expiry — access remains available until ${expiryFormatted}, with no next payment.`
-                  : `Status: Active until expiry — access remains available until ${expiryFormatted}. This subscription was created before recurring billing; subscribe to a plan below to enable Stripe auto-renewal.`}
-              </p>
-            </div>
-            {canResumeAutoRenew && (
-              <button
-                type="button"
-                onClick={handleTurnOnAutoRenew}
-                disabled={updatingAutoRenew}
-                className="w-full py-2.5 px-4 rounded-xl border border-emerald-500/50 text-emerald-400 hover:bg-emerald-500/10 font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
-              >
-                {updatingAutoRenew && <Loader2 className="w-4 h-4 animate-spin" />}
-                Turn on auto-renewal
-              </button>
-            )}
+            <h3 className="text-sm font-semibold text-amber-300">
+              Your subscription will not renew.
+            </h3>
+            <p className="text-xs text-muted leading-relaxed">
+              Your access remains available until {expiryFormatted}.
+              No further automatic payment will be charged.
+            </p>
           </>
         )}
       </div>
+
     </div>
   );
 }
