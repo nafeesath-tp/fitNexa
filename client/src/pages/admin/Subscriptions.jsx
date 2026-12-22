@@ -426,7 +426,9 @@ export default function AdminSubscriptions() {
                   <option value="PREMIUM">PREMIUM</option>
                 </select>
                 {!editingPlan && (() => {
-                  const existing = plans.find((p) => p.name === form.name);
+                  const existing = plans.find(
+                    (p) => p.name === form.name && p.is_active
+                  );
                   if (!existing) return null;
                   return (
                     <div className="mt-2 rounded-lg bg-amber-500/10 border border-amber-500/25 px-3 py-2 text-xs text-amber-300 flex items-center justify-between gap-2">

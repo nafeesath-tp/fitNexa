@@ -206,12 +206,20 @@ def get_active_plans() -> list:
 
 def create_plan(validated_data: dict) -> SubscriptionPlan:
     """Create a new subscription plan."""
-    if SubscriptionPlan.objects.filter(name=validated_data["name"]).exists():
-        raise serializers.ValidationError(
-            {"name": f"A plan named '{validated_data['name']}' already exists."}
-        )
-    return SubscriptionPlan.objects.create(**validated_data)
 
+    name = validated_data["name"]
+    is_active = validated_data.get("is_active", True)
+
+    # Prevent duplicate ACTIVE plans only
+    if is_active and SubscriptionPlan.objects.filter(
+        name=name,
+        is_active=True
+    ).exists():
+        raise serializers.ValidationError({
+            "name": f"An active {name} plan already exists."
+        })
+
+    return SubscriptionPlan.objects.create(**validated_data)
 
 def update_plan(plan: SubscriptionPlan, validated_data: dict) -> SubscriptionPlan:
     """Partial-update a plan. Only supplied fields are changed."""
