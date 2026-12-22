@@ -152,11 +152,13 @@ export default function ClientPlans() {
     );
   }
 
+  const paidPlans = plans.filter((p) => p.name !== 'FREE');
+
   return (
     <div className="max-w-5xl mx-auto px-4 py-12">
-      {/* Current My Subscription Card */}
+      {/* After successful subscription: My Subscription section */}
       {currentSubscription && (
-        <div className="max-w-2xl mx-auto mb-12">
+        <div className="max-w-2xl mx-auto mb-14">
           <MySubscriptionCard subscription={currentSubscription} />
         </div>
       )}
@@ -164,10 +166,16 @@ export default function ClientPlans() {
       {/* Header */}
       <div className="text-center mb-10">
         <h1 className="text-4xl font-bold text-gray-100 mb-3">
-          Choose your <span className="text-primary">fitness plan</span>
+          {currentSubscription ? (
+            <>Available <span className="text-primary">Plans</span></>
+          ) : (
+            <>Choose your <span className="text-primary">fitness plan</span></>
+          )}
         </h1>
         <p className="text-muted max-w-xl mx-auto">
-          Select a plan that matches your fitness goals.
+          {currentSubscription
+            ? 'Review available plans or upgrade your active membership anytime.'
+            : 'Select a plan that matches your fitness goals.'}
         </p>
       </div>
 
@@ -198,8 +206,13 @@ export default function ClientPlans() {
       </div>
 
       {/* Plan Cards */}
+      {paidPlans.length === 0 ? (
+        <div className="max-w-xl mx-auto bg-surface border border-border/25 rounded-2xl p-8 text-center text-muted text-sm">
+          No active subscription plans are available right now. Please check back shortly.
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch max-w-4xl mx-auto">
-        {plans.filter(p => p.name !== 'FREE').map((plan) => {
+        {paidPlans.map((plan) => {
           const meta = PLAN_META[plan.name] || PLAN_META.GROUP;
           const Icon = meta.icon;
           const { yearly, savingsAmount, discountPct } = getYearlyDetails(plan);
@@ -301,6 +314,7 @@ export default function ClientPlans() {
           );
         })}
       </div>
+      )}
 
       {/* Subscription history / manage link */}
       <div className="mt-10 text-center">
@@ -360,19 +374,29 @@ export default function ClientPlans() {
                 )}
                 <div className="flex justify-between items-center pt-1">
                   <span className="text-muted">Auto-renewal</span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={autoRenew}
-                    onClick={() => setAutoRenew((prev) => !prev)}
-                    className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
-                      autoRenew
-                        ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                        : 'bg-gray-500/15 text-gray-300 border-gray-500/30'
-                    }`}
-                  >
-                    <span>{autoRenew ? 'ON' : 'OFF'}</span>
-                  </button>
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={autoRenew}
+                      aria-label={autoRenew ? 'Turn off auto-renewal' : 'Turn on auto-renewal'}
+                      onClick={() => setAutoRenew((prev) => !prev)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                        autoRenew
+                          ? 'bg-emerald-500 border-emerald-400'
+                          : 'bg-zinc-700 border-zinc-600'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                          autoRenew ? 'translate-x-6' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                    <span className={`text-xs font-semibold ${autoRenew ? 'text-emerald-400' : 'text-gray-300'}`}>
+                      {autoRenew ? 'ON' : 'OFF'}
+                    </span>
+                  </div>
                 </div>
                 <div className="flex justify-between items-baseline pt-3 border-t border-border/20">
                   <span className="font-semibold text-gray-100">Pay today</span>

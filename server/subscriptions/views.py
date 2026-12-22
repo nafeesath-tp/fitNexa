@@ -188,19 +188,45 @@ class AdminPlanDetailAPIView(APIView):
         )
 
     def delete(self, request, plan_id):
+        from django.db.models.deletion import ProtectedError
+
         plan = self._get_plan(plan_id)
         if not plan:
             return Response(
                 {"success": False, "message": "Plan not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        # Soft-delete: deactivate rather than destroy
-        plan.is_active = False
-        plan.save(update_fields=["is_active", "updated_at"])
-        return Response(
-            {"success": True, "message": f"Plan '{plan.name}' deactivated."},
-            status=status.HTTP_200_OK,
-        )
+
+        permanent = str(request.query_params.get("permanent", "")).lower() in ("1", "true", "yes")
+
+        if plan.is_active:
+            if permanent:
+                return Response(
+                    {"success": False, "message": "Deactivate this plan before permanently deleting it."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            plan.is_active = False
+            plan.save(update_fields=["is_active", "updated_at"])
+            return Response(
+                {"success": True, "message": f"Plan '{plan.name}' deactivated."},
+                status=status.HTTP_200_OK,
+            )
+
+        try:
+            plan_name = plan.name
+            plan.delete()
+            return Response(
+                {"success": True, "message": f"Plan '{plan_name}' permanently deleted."},
+                status=status.HTTP_200_OK,
+            )
+        except ProtectedError:
+            return Response(
+                {
+                    "success": False,
+                    "message": "Cannot permanently delete this plan because client subscriptions reference it. Click Edit on the inactive plan to update and reactivate it instead.",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
 
 class AdminSubscriptionListAPIView(APIView):

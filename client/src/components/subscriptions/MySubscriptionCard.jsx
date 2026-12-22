@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Check, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { subscriptionApi } from '../../services/subscriptionApi';
 import { useSubscriptionStore } from '../../stores/subscriptionStore';
@@ -18,9 +18,10 @@ export default function MySubscriptionCard({ subscription }) {
   const isAutoRenewOn = Boolean(
     subscription.auto_renew && !subscription.cancel_at_period_end
   );
-  const canToggleAutoRenew = Boolean(
+  const canResumeAutoRenew = Boolean(
     subscription.stripe_subscription_id || subscription.cancel_at_period_end
   );
+  const isSwitchInteractive = isAutoRenewOn || canResumeAutoRenew;
   const expiryFormatted = formatSubscriptionDate(subscription.expires_at);
   const billingLabel =
     subscription.billing_cycle === 'YEARLY' ? 'Yearly billing' : 'Monthly billing';
@@ -77,6 +78,15 @@ export default function MySubscriptionCard({ subscription }) {
     }
   };
 
+  const handleToggleSwitch = () => {
+    if (updatingAutoRenew || !isSwitchInteractive) return;
+    if (isAutoRenewOn) {
+      handleTurnOffAutoRenew();
+    } else {
+      handleTurnOnAutoRenew();
+    }
+  };
+
   return (
     <div className="bg-surface border border-border/25 rounded-2xl p-6 sm:p-7 space-y-6 shadow-lg">
       {/* Header row: My Subscription + Status badge */}
@@ -129,17 +139,55 @@ export default function MySubscriptionCard({ subscription }) {
 
         <div className="flex items-center justify-between gap-4">
           <span className="text-muted">Auto-renewal</span>
-          <span
-            className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-              isAutoRenewOn
-                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                : 'bg-gray-500/15 text-gray-300 border-gray-500/30'
-            }`}
-          >
-            {isAutoRenewOn ? 'ON' : 'OFF'}
-          </span>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isAutoRenewOn}
+              aria-label={isAutoRenewOn ? 'Turn off auto-renewal' : 'Turn on auto-renewal'}
+              onClick={handleToggleSwitch}
+              disabled={updatingAutoRenew || !isSwitchInteractive}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                isAutoRenewOn
+                  ? 'bg-emerald-500 border-emerald-400'
+                  : 'bg-zinc-700 border-zinc-600'
+              } ${
+                updatingAutoRenew || !isSwitchInteractive
+                  ? 'opacity-50 cursor-not-allowed'
+                  : 'cursor-pointer hover:brightness-110'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                  isAutoRenewOn ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+            <span
+              className={`text-xs font-semibold ${
+                isAutoRenewOn ? 'text-emerald-400' : 'text-gray-300'
+              }`}
+            >
+              {isAutoRenewOn ? 'ON' : 'OFF'}
+            </span>
+          </div>
         </div>
       </div>
+
+      {/* Included features */}
+      {subscription.plan?.features?.length > 0 && (
+        <div className="border-t border-border/20 pt-4">
+          <p className="text-xs text-muted uppercase tracking-wider mb-2.5">Included Benefits</p>
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-gray-300">
+            {subscription.plan.features.map((feat, idx) => (
+              <li key={idx} className="flex items-center gap-1.5">
+                <Check className="w-3.5 h-3.5 text-primary shrink-0" />
+                <span>{feat}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Manage subscription box */}
       <div className="rounded-xl border border-border/25 bg-black/20 p-5 space-y-4">
@@ -168,12 +216,12 @@ export default function MySubscriptionCard({ subscription }) {
                 Your subscription will not renew.
               </h3>
               <p className="text-xs text-muted leading-relaxed">
-                {canToggleAutoRenew
+                {canResumeAutoRenew
                   ? `Status: Active until expiry — access remains available until ${expiryFormatted}, with no next payment.`
                   : `Status: Active until expiry — access remains available until ${expiryFormatted}. This subscription was created before recurring billing; subscribe to a plan below to enable Stripe auto-renewal.`}
               </p>
             </div>
-            {canToggleAutoRenew && (
+            {canResumeAutoRenew && (
               <button
                 type="button"
                 onClick={handleTurnOnAutoRenew}

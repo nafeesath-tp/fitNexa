@@ -79,6 +79,12 @@ export const subscriptionApi = {
     return res.data;
   },
 
+  /** DELETE /api/subscriptions/admin/plans/<id>/?permanent=true — permanent delete */
+  adminDeletePlan: async (id) => {
+    const res = await api.delete(`/api/subscriptions/admin/plans/${id}/?permanent=true`);
+    return res.data;
+  },
+
   /** GET /api/subscriptions/admin/subscriptions/ */
   adminGetAllSubscriptions: async () => {
     const res = await api.get('/api/subscriptions/admin/subscriptions/');

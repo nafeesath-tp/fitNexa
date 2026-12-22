@@ -86,15 +86,23 @@ export default function CheckoutSuccess() {
           <p className="text-gray-400 mb-8 text-center max-w-md">
             Welcome to the FitNexa premium experience. You will be redirected to your dashboard shortly.
           </p>
-          <button
-            onClick={() => {
-              const currentUser = useAuthStore.getState().user;
-              navigate(getHomeRoute(currentUser));
-            }}
-            className="bg-primary hover:bg-primary/90 text-black font-semibold py-3 px-8 rounded-xl transition-all"
-          >
-            Continue
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              onClick={() => navigate('/client/plans')}
+              className="border border-primary/40 text-primary hover:bg-primary/10 font-semibold py-3 px-6 rounded-xl transition-all"
+            >
+              View My Subscription
+            </button>
+            <button
+              onClick={() => {
+                const currentUser = useAuthStore.getState().user;
+                navigate(getHomeRoute(currentUser));
+              }}
+              className="bg-primary hover:bg-primary/90 text-black font-semibold py-3 px-8 rounded-xl transition-all"
+            >
+              Continue
+            </button>
+          </div>
         </>
       )}
     </div>

@@ -39,6 +39,12 @@ export const useSubscriptionStore = create((set) => ({
       return { plans: newPlans };
     }),
 
+  /** Called when admin permanently deletes a deactivated plan */
+  removePlan: (planId) =>
+    set((state) => ({
+      plans: state.plans.filter((p) => p.id !== planId),
+    })),
+
   clearSubscriptionState: () =>
     set({ plans: [], currentSubscription: null, history: [], allSubscriptions: [] }),
 }));

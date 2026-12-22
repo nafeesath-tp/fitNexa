@@ -417,6 +417,57 @@ class AdminPlanDiscountTests(TestCase):
         )
         self.assertEqual(high_disc_res.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_admin_can_permanently_delete_deactivated_unused_plan_only(self):
+        plan = SubscriptionPlan.objects.create(
+            name=SubscriptionPlan.PlanName.GROUP,
+            price_monthly=Decimal("60.00"),
+            yearly_discount_percent=Decimal("16.67"),
+            price_yearly=Decimal("600.00"),
+            features=["Group workouts"],
+            is_active=True,
+        )
+        detail_url = reverse("admin-plan-detail", kwargs={"plan_id": plan.id})
+
+        # Active plan cannot be permanently deleted until deactivated
+        active_del_res = self.api_client.delete(f"{detail_url}?permanent=true")
+        self.assertEqual(active_del_res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(SubscriptionPlan.objects.filter(id=plan.id).exists())
+
+        # Deactivate first, then permanently delete succeeds when no subscriptions exist
+        deact_res = self.api_client.delete(detail_url)
+        self.assertEqual(deact_res.status_code, status.HTTP_200_OK)
+        perm_res = self.api_client.delete(f"{detail_url}?permanent=true")
+        self.assertEqual(perm_res.status_code, status.HTTP_200_OK)
+        self.assertFalse(SubscriptionPlan.objects.filter(id=plan.id).exists())
+
+        # Deactivated plan with existing ClientSubscription history returns 400 safely
+        linked_plan = SubscriptionPlan.objects.create(
+            name=SubscriptionPlan.PlanName.PREMIUM,
+            price_monthly=Decimal("84.00"),
+            yearly_discount_percent=Decimal("16.67"),
+            price_yearly=Decimal("840.00"),
+            features=["PT"],
+            is_active=False,
+        )
+        client_user = User.objects.create_user(
+            email="linked-client@example.com",
+            password="StrongPassword123!",
+            role=User.Role.CLIENT,
+            is_verified=True,
+            is_active=True,
+        )
+        ClientSubscription.objects.create(
+            client=client_user,
+            plan=linked_plan,
+            billing_cycle=ClientSubscription.BillingCycle.MONTHLY,
+            payment_status=ClientSubscription.PaymentStatus.ACTIVE,
+            amount_paid=Decimal("84.00"),
+        )
+        linked_url = reverse("admin-plan-detail", kwargs={"plan_id": linked_plan.id})
+        blocked_res = self.api_client.delete(f"{linked_url}?permanent=true")
+        self.assertEqual(blocked_res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(SubscriptionPlan.objects.filter(id=linked_plan.id).exists())
+
 
 class RecurringCheckoutSessionTests(TestCase):
     def setUp(self):
@@ -650,6 +701,55 @@ class AutoRenewalCancellationTests(TestCase):
         self.assertEqual(sub.payment_status, ClientSubscription.PaymentStatus.ACTIVE)
         self.assertFalse(sub.auto_renew)
         self.assertTrue(sub.cancel_at_period_end)
+
+    @patch("subscriptions.services.stripe.checkout.Session.retrieve")
+    @patch("subscriptions.services.stripe.Subscription.modify")
+    def test_cancel_recovers_stripe_sub_id_from_session_when_missing(
+        self, mock_modify, mock_session_retrieve
+    ):
+        legacy_or_unsynced = ClientSubscription.objects.create(
+            client=self.client_user,
+            plan=self.plan,
+            billing_cycle=ClientSubscription.BillingCycle.MONTHLY,
+            payment_status=ClientSubscription.PaymentStatus.ACTIVE,
+            auto_renew=True,
+            cancel_at_period_end=False,
+            amount_paid=Decimal("84.00"),
+            currency="USD",
+            stripe_session_id="cs_recover_123",
+            stripe_subscription_id=None,
+            started_at=self.now,
+            cycle_started_at=self.now,
+            expires_at=self.expires_at,
+        )
+        mock_session_retrieve.return_value = stripe.checkout.Session.construct_from(
+            {
+                "id": "cs_recover_123",
+                "object": "checkout.session",
+                "subscription": "sub_recovered_123",
+                "customer": "cus_recovered_123",
+            },
+            "sk_test_dummy",
+        )
+        mock_modify.return_value = stripe.Subscription.construct_from(
+            {
+                "id": "sub_recovered_123",
+                "object": "subscription",
+                "status": "active",
+                "cancel_at_period_end": True,
+                "current_period_end": int(self.expires_at.timestamp()),
+            },
+            "sk_test_dummy",
+        )
+
+        url = reverse("client-cancel-auto-renew", kwargs={"subscription_id": legacy_or_unsynced.id})
+        res = self.api_client.post(url, {}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        mock_modify.assert_called_once_with("sub_recovered_123", cancel_at_period_end=True)
+        legacy_or_unsynced.refresh_from_db()
+        self.assertEqual(legacy_or_unsynced.stripe_subscription_id, "sub_recovered_123")
+        self.assertFalse(legacy_or_unsynced.auto_renew)
+        self.assertTrue(legacy_or_unsynced.cancel_at_period_end)
 
 
 class RecurringWebhookLifecycleTests(TestCase):

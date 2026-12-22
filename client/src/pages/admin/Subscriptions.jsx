@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { subscriptionApi } from '../../services/subscriptionApi';
 import { useSubscriptionStore } from '../../stores/subscriptionStore';
+import { confirmDialog } from '../../components/ui/CustomAlert';
 import toast from 'react-hot-toast';
 import {
   Plus, Pencil, Check, X, ToggleLeft, ToggleRight,
@@ -41,13 +42,14 @@ const formatSubCurrency = (amount, currency = 'USD') => {
 };
 
 export default function AdminSubscriptions() {
-  const { plans, setPlans, upsertPlan } = useSubscriptionStore();
+  const { plans, setPlans, upsertPlan, removePlan } = useSubscriptionStore();
   const [allSubscriptions, setAllSubs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editingPlan, setEditingPlan] = useState(null); // plan object or null
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [deletingPlanId, setDeletingPlanId] = useState(null);
   const [showSubs, setShowSubs] = useState(false);
 
   // ── Load data ──────────────────────────────────────────────────────────────
@@ -184,6 +186,31 @@ export default function AdminSubscriptions() {
     }
   };
 
+  const handleDeletePlan = async (plan) => {
+    const confirmed = await confirmDialog({
+      title: `Delete ${plan.name} plan?`,
+      message: `Permanently delete the deactivated ${plan.name} plan? This action cannot be undone.`,
+      confirmText: 'Delete permanently',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
+
+    setDeletingPlanId(plan.id);
+    try {
+      const res = await subscriptionApi.adminDeletePlan(plan.id);
+      if (res.success) {
+        removePlan(plan.id);
+        toast.success(res.message || `Plan '${plan.name}' permanently deleted.`);
+      } else {
+        toast.error(res.message || 'Could not delete plan.');
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to delete plan.');
+    } finally {
+      setDeletingPlanId(null);
+    }
+  };
+
   // ── Status badge ──────────────────────────────────────────────────────────
   const statusColors = {
     ACTIVE: 'bg-green-500/15 text-green-400 border-green-500/30',
@@ -274,7 +301,7 @@ export default function AdminSubscriptions() {
               </ul>
 
               {/* Actions */}
-              <div className="flex items-center gap-2 pt-2 border-t border-[#1a3a2e]">
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#1a3a2e]">
                 <button
                   onClick={() => openEdit(plan)}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1a3a2e] text-[#10b981] text-xs font-medium hover:bg-[#10b981]/20 transition-colors"
@@ -292,6 +319,19 @@ export default function AdminSubscriptions() {
                     <><ToggleLeft className="w-4 h-4" /> Inactive</>
                   )}
                 </button>
+                {!plan.is_active && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeletePlan(plan)}
+                    disabled={deletingPlanId === plan.id}
+                    className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-500/10 text-red-400 border border-red-500/20 text-xs font-medium hover:bg-red-500/20 transition-colors disabled:opacity-60"
+                  >
+                    {deletingPlanId === plan.id
+                      ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      : <Trash2 className="w-3.5 h-3.5" />}
+                    Delete
+                  </button>
+                )}
               </div>
             </div>
           );
@@ -385,6 +425,24 @@ export default function AdminSubscriptions() {
                   <option value="GROUP">GROUP</option>
                   <option value="PREMIUM">PREMIUM</option>
                 </select>
+                {!editingPlan && (() => {
+                  const existing = plans.find((p) => p.name === form.name);
+                  if (!existing) return null;
+                  return (
+                    <div className="mt-2 rounded-lg bg-amber-500/10 border border-amber-500/25 px-3 py-2 text-xs text-amber-300 flex items-center justify-between gap-2">
+                      <span>
+                        A {existing.is_active ? 'live' : 'deactivated'} {existing.name} plan already exists.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openEdit(existing)}
+                        className="font-semibold underline underline-offset-2 text-amber-200 hover:text-white shrink-0"
+                      >
+                        Edit existing {existing.name}
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Pricing */}

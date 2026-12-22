@@ -583,6 +583,24 @@ def _set_subscription_auto_renewal(
     if not enable and subscription.cancel_at_period_end and not subscription.auto_renew:
         return subscription, True
 
+    if not subscription.stripe_subscription_id and subscription.stripe_session_id:
+        try:
+            stripe.api_key = settings.STRIPE_SECRET_KEY
+            session_obj = stripe_object_to_dict(
+                stripe.checkout.Session.retrieve(subscription.stripe_session_id)
+            )
+            recovered_sub_id = _extract_stripe_id(session_obj.get("subscription"))
+            recovered_cust_id = _extract_stripe_id(session_obj.get("customer"))
+            if recovered_sub_id:
+                subscription.stripe_subscription_id = recovered_sub_id
+                update_sub_fields = ["stripe_subscription_id", "updated_at"]
+                if recovered_cust_id and not subscription.stripe_customer_id:
+                    subscription.stripe_customer_id = recovered_cust_id
+                    update_sub_fields.append("stripe_customer_id")
+                subscription.save(update_fields=update_sub_fields)
+        except Exception as exc:
+            logger.debug("Could not recover Stripe subscription from session %s: %s", subscription.stripe_session_id, exc)
+
     if enable and not subscription.stripe_subscription_id and not getattr(settings, "DEBUG", False):
         raise serializers.ValidationError(
             {"detail": "This subscription is not linked to a recurring Stripe subscription. Please subscribe to a plan to enable auto-renewal."}
@@ -599,10 +617,14 @@ def _set_subscription_auto_renewal(
             sub_data = stripe_object_to_dict(updated_sub)
             period_end = _extract_subscription_period_end(sub_data)
         except stripe.error.InvalidRequestError as exc:
-            action = "enable" if enable else "cancel"
-            raise serializers.ValidationError(
-                {"detail": str(exc.user_message or f"Unable to {action} auto-renewal on Stripe.")}
-            )
+            err_msg = str(exc.user_message or str(exc) or "")
+            if not enable and ("no such subscription" in err_msg.lower() or "canceled" in err_msg.lower()):
+                logger.warning("Proceeding with local auto-renewal disable for %s: %s", subscription.stripe_subscription_id, err_msg)
+            else:
+                action = "enable" if enable else "cancel"
+                raise serializers.ValidationError(
+                    {"detail": str(exc.user_message or f"Unable to {action} auto-renewal on Stripe.")}
+                )
 
     subscription.cancel_at_period_end = not enable
     subscription.auto_renew = enable
