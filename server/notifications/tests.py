@@ -575,6 +575,9 @@ class NotificationWebSocketTests(TransactionTestCase):
             communicator = WebsocketCommunicator(
                 application,
                 f"/ws/notifications/?token={token}",
+                headers=[
+                    (b"origin", b"http://localhost"),
+                ],
             )
             connected, _ = await communicator.connect()
             self.assertTrue(connected)
