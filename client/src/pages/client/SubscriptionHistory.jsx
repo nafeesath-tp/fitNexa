@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { subscriptionApi } from '../../services/subscriptionApi';
 import { useSubscriptionStore } from '../../stores/subscriptionStore';
-import MySubscriptionCard from '../../components/subscriptions/MySubscriptionCard';
-import { formatSubscriptionAmount } from '../../utils/subscriptionFormat';
+import {
+  formatSubscriptionAmount,
+  formatSubscriptionDate,
+} from '../../utils/subscriptionFormat';
 import toast from 'react-hot-toast';
 import {
   Crown, Star, Users, CheckCircle2, Clock, XCircle,
-  AlertCircle, ArrowUpRight, Loader2
+  AlertCircle, ArrowLeft, ArrowUpRight, Loader2
 } from 'lucide-react';
 
 const STATUS_STYLE = {
@@ -21,7 +23,6 @@ const STATUS_STYLE = {
 const PLAN_ICON = { FREE: Star, GROUP: Users, PREMIUM: Crown };
 
 export default function SubscriptionHistory() {
-  const navigate = useNavigate();
   const { currentSubscription, setCurrentSubscription, history, setHistory } =
     useSubscriptionStore();
   const [loading, setLoading] = useState(true);
@@ -77,45 +78,76 @@ export default function SubscriptionHistory() {
     );
   }
 
+  const hasAutoRenew = Boolean(
+    currentSubscription?.auto_renew && !currentSubscription?.cancel_at_period_end
+  );
+  const currentStatusLabel = currentSubscription
+    ? currentSubscription.status_label || (hasAutoRenew ? 'Active' : 'Active until expiry')
+    : 'No Active Plan';
+
   return (
     <div className="max-w-4xl mx-auto px-4 py-10 space-y-8">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-100">My Subscription</h1>
-          <p className="text-muted text-sm mt-1">Manage your plan and view billing history</p>
+          <h1 className="text-2xl font-bold text-gray-100">Billing History</h1>
+          <p className="text-muted text-sm mt-1">View past payments and subscription status summary</p>
         </div>
-        <button
-          onClick={() => navigate('/client/plans')}
-          className="flex items-center gap-2 px-4 py-2 bg-primary text-black rounded-lg text-sm font-semibold hover:bg-primary/80 transition-colors"
-        >
-          <ArrowUpRight className="w-4 h-4" />
-          View Plans
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            to="/client/plans"
+            className="flex items-center gap-2 px-4 py-2 border border-border/30 bg-surface text-gray-200 rounded-lg text-sm font-medium hover:bg-white/5 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            My Subscription
+          </Link>
+          <Link
+            to="/client/available-plans"
+            className="flex items-center gap-2 px-4 py-2 bg-primary text-black rounded-lg text-sm font-semibold hover:bg-primary/90 transition-colors"
+          >
+            View Available Plans
+            <ArrowUpRight className="w-4 h-4" />
+          </Link>
+        </div>
       </div>
 
-      {/* ── Current Subscription Card ── */}
-      {currentSubscription ? (
-        <div className="max-w-2xl">
-          <MySubscriptionCard subscription={currentSubscription} />
+      {/* ── Compact Current Subscription Summary ── */}
+      <div className="bg-surface border border-border/20 rounded-2xl px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p className="text-xs uppercase tracking-wider text-muted">Current Plan</p>
+          <p className="text-base font-bold text-gray-100 mt-0.5">
+            {currentSubscription?.plan?.name || 'None'}
+          </p>
         </div>
-      ) : (
-        <div className="bg-surface border border-border/20 rounded-2xl p-8 text-center">
-          <Star className="w-12 h-12 text-muted mx-auto mb-3" />
-          <h2 className="text-lg font-semibold text-gray-100 mb-1">No Active Subscription</h2>
-          <p className="text-muted text-sm mb-4">Choose a plan to unlock FitNexa features.</p>
-          <button
-            onClick={() => navigate('/client/plans')}
-            className="px-6 py-2.5 bg-primary text-black rounded-xl text-sm font-semibold hover:bg-primary/80 transition-colors"
+        <div>
+          <p className="text-xs uppercase tracking-wider text-muted">Status</p>
+          <span
+            className={`inline-block mt-0.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+              currentSubscription
+                ? hasAutoRenew
+                  ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                  : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                : 'bg-gray-500/10 text-gray-400 border-gray-500/20'
+            }`}
           >
-            Browse Plans
-          </button>
+            {currentStatusLabel}
+          </span>
         </div>
-      )}
+        <div>
+          <p className="text-xs uppercase tracking-wider text-muted">
+            {currentSubscription && !hasAutoRenew ? 'Access Until' : 'Next Renewal Date'}
+          </p>
+          <p className="text-sm font-semibold text-gray-100 mt-0.5">
+            {currentSubscription?.expires_at
+              ? formatSubscriptionDate(currentSubscription.expires_at)
+              : '—'}
+          </p>
+        </div>
+      </div>
 
       {/* ── History Table ── */}
       <div>
         <h2 className="text-lg font-semibold text-gray-100 mb-4">Billing History</h2>
-        <div className="bg-surface border border-border/20 rounded-2xl overflow-hidden">
+        <div className="bg-surface border border-border/20 rounded-2xl overflow-x-auto">
           {history.length === 0 ? (
             <div className="text-center py-12 text-muted">No billing history yet.</div>
           ) : (

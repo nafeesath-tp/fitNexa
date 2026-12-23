@@ -113,7 +113,7 @@ export default function Home() {
         <div className="flex items-center justify-center gap-4">
 
           <button 
-            onClick={() => navigate('/client/plans')}
+            onClick={() => navigate('/client/available-plans')}
             className="bg-transparent border border-emerald-500/30 hover:bg-emerald-500/10 text-emerald-400 font-bold py-3 px-8 rounded-full transition-all text-sm"
           >
             View Pricing Plans

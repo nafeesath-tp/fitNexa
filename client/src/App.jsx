@@ -36,6 +36,7 @@ import AdminSpecializations from './pages/admin/Specializations';
 import AdminSubscriptions from './pages/admin/Subscriptions';
 import AdminContent from './pages/admin/Content';
 import ClientPlans from './pages/client/Plans';
+import AvailablePlans from './pages/client/AvailablePlans';
 import ClientVideos from './pages/client/Videos';
 import ClientDashboard from './pages/client/Dashboard';
 import CheckoutSuccess from './pages/client/CheckoutSuccess';
@@ -129,6 +130,7 @@ function App() {
             <Route path="chat" element={<Chat />} />
             <Route path="profile" element={<EditProfile />} />
             <Route path="plans" element={<ClientPlans />} />
+            <Route path="available-plans" element={<AvailablePlans />} />
             <Route path="videos" element={<ClientVideos />} />
             <Route path="subscription-history" element={<SubscriptionHistory />} />
             <Route path="checkout/success" element={<CheckoutSuccess />} />

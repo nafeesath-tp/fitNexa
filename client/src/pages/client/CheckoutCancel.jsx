@@ -13,7 +13,7 @@ export default function CheckoutCancel() {
         Your subscription payment was cancelled or failed. No charges were made.
       </p>
       <button
-        onClick={() => navigate('/client/plans')}
+        onClick={() => navigate('/client/available-plans')}
         className="bg-[#1a3a2e] hover:bg-[#234d3d] text-primary border border-primary/20 font-semibold py-3 px-8 rounded-xl transition-all"
       >
         Try Again
